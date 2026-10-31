@@ -7,7 +7,7 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "postinstall": "node scripts/patch-svg-geometry.cjs"
+    "postinstall": "node scripts/patch-svg-geometry.cjs && node scripts/patch-expo-swift.cjs"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",

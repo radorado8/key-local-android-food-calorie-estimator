@@ -1,3 +1,4 @@
+import DialogSurface, { DialogBackdrop } from './DialogSurface';
 import { typography } from '../theme/palette';
 import React from 'react';
 import { Modal, View, Text, ScrollView, Pressable, StyleSheet, BackHandler, Linking, Dimensions } from 'react-native';
@@ -54,8 +55,8 @@ export default function TermsModal({ visible, onClose, mode = 'onboarding' }) {
 
     return (
         <Modal visible={visible} transparent animationType="slide" onRequestClose={() => { if (mode !== 'onboarding') onClose(); }}>
-            <View style={[styles.overlay, { backgroundColor: 'rgba(0,0,0,0.8)', paddingBottom: insets.bottom + 20 }]}>
-                <View style={[styles.container, { backgroundColor: colors.bg, borderColor: colors.border, maxHeight: maxHeight }]}>
+            <DialogBackdrop style={[styles.overlay, { backgroundColor: 'rgba(0,0,0,0.8)', paddingBottom: insets.bottom + 20 }]}>
+                <DialogSurface style={[styles.container, { backgroundColor: colors.bg, borderColor: colors.border, maxHeight: maxHeight }]}>
                     <Text style={[styles.title, { color: colors.text }]}>{t.termsTitle}</Text>
 
                     <ScrollView style={styles.scroll} contentContainerStyle={{ paddingBottom: 0 }}>
@@ -78,8 +79,8 @@ export default function TermsModal({ visible, onClose, mode = 'onboarding' }) {
                             </Pressable>
                         )}
                     </View>
-                </View>
-            </View>
+                </DialogSurface>
+            </DialogBackdrop>
         </Modal>
     );
 }

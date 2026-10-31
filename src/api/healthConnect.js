@@ -134,3 +134,6 @@ export async function getHistoricalBurnedCalories(dates) {
   }
   return values;
 }
+
+// Android uses foreground and periodic refresh; HealthKit observers are iOS-only.
+export function subscribeHealthChanges() { return () => {}; }

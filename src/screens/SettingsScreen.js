@@ -1,9 +1,12 @@
+import CalorieDeficitDialog from '../components/CalorieDeficitDialog';
+import DialogSurface, { DialogBackdrop } from '../components/DialogSurface';
 import MealTimesSettings from '../components/MealTimesSettings';
 import AdditionalBurnedCaloriesSettings from '../components/AdditionalBurnedCaloriesSettings';
 import ChoiceBox from '../components/ChoiceBox';
 import { parseBurnedCaloriesCsv, exportBurnedCaloriesCsv } from '../utils/burnedCaloriesCsv';
 import ColorThemePicker from '../components/ColorThemePicker';
 import { typography } from '../theme/palette';
+import { useNativeTabBottomInset } from '../navigation/PaneWidthContext';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
@@ -158,8 +161,8 @@ const Dropdown = ({ label, value, options, onSelect, hint, colors, disabled = fa
       </Pressable>
 
       <Modal visible={visible} transparent animationType="fade" onRequestClose={() => setVisible(false)}>
-        <Pressable style={styles.modalOverlay} onPress={() => setVisible(false)}>
-          <View style={[styles.modalContent, { backgroundColor: colors.modalBg, borderColor: colors.border }]}>
+        <DialogBackdrop as={Pressable} style={styles.modalOverlay} onPress={() => setVisible(false)}>
+          <DialogSurface style={[styles.modalContent, { backgroundColor: colors.modalBg, borderColor: colors.border }]}>
             <View style={[styles.modalHeader, { borderBottomColor: colors.elemBorder }]}>
               <Text style={[styles.modalTitle, { color: colors.text }]}>{label}</Text>
               <Pressable onPress={() => setVisible(false)}>
@@ -199,20 +202,24 @@ const Dropdown = ({ label, value, options, onSelect, hint, colors, disabled = fa
                 );
               })}
             </ScrollView>
-          </View>
-        </Pressable>
+          </DialogSurface>
+        </DialogBackdrop>
       </Modal>
     </View>
   );
 };
 
 export default function SettingsScreen() {
+  const nativeTabBottomInset = useNativeTabBottomInset();
   const t = useTranslation();
-  const { weekStart, setWeekStart, showMealElapsed, setShowMealElapsed, galleryPhotoReviewEnabled, setGalleryPhotoReviewEnabled, showCalorieFatEquivalent, setShowCalorieFatEquivalent, showLatestMeal, setShowLatestMeal, dailyGoal, setDailyGoal, aiProvider, aiModel, setAiModel, reasoningLevel, setReasoningLevel, language, setLanguage, theme, userTheme, setTheme, useLocalStorage, setUseLocalStorage, customModels, setCustomModels, foodCategories, setFoodCategories, saveFoodImages, setSaveFoodImages, showImagesInHistory, setShowImagesInHistory, showUniqueHistorySearchResults, setShowUniqueHistorySearchResults, autoSaveEnabled, setAutoSaveEnabled, autoSaveSeconds, setAutoSaveSeconds, healthConnectEnabled, setHealthConnectEnabled, burnedCalories, refreshBurnedCalories, burnedCaloriesHistory, importBurnedCalories } = useSettings();
+  const { showHomeActiveCalories, setShowHomeActiveCalories, showHomeBurnedCalories, setShowHomeBurnedCalories, weekStart, setWeekStart, showMealElapsed, setShowMealElapsed, galleryPhotoReviewEnabled, setGalleryPhotoReviewEnabled, showCalorieFatEquivalent, setShowCalorieFatEquivalent, showLatestMeal, setShowLatestMeal, dailyGoal, setDailyGoal, aiProvider, aiModel, setAiModel, reasoningLevel, setReasoningLevel, language, setLanguage, theme, userTheme, setTheme, useLocalStorage, setUseLocalStorage, customModels, setCustomModels, foodCategories, setFoodCategories, saveFoodImages, setSaveFoodImages, showImagesInHistory, setShowImagesInHistory, showUniqueHistorySearchResults, setShowUniqueHistorySearchResults, autoSaveEnabled, setAutoSaveEnabled, autoSaveSeconds, setAutoSaveSeconds, healthConnectEnabled, setHealthConnectEnabled, burnedCalories, refreshBurnedCalories, burnedCaloriesHistory, importBurnedCalories } = useSettings();
 
   const { colors } = useSettings();
+  const [deficitOpen, setDeficitOpen] = useState(false);
+  const { manualDailyGoal, goalFollowsExpenditure, setGoalFollowsExpenditure, expenditureEstimateEnabled } = useSettings();
 
-  const [dailyGoalInput, setDailyGoalInput] = useState(String(dailyGoal));
+  const [dailyGoalInput, setDailyGoalInput] = useState(String(manualDailyGoal));
+  useEffect(() => setDailyGoalInput(String(manualDailyGoal)), [manualDailyGoal]);
   const [goalProfileOpen, setGoalProfileOpen] = useState(false);
   const [macroGoalsOpen, setMacroGoalsOpen] = useState(false);
   const [showTerms, setShowTerms] = useState(false);
@@ -246,6 +253,7 @@ export default function SettingsScreen() {
   );
 
   const updateDailyGoal = () => {
+    if (goalFollowsExpenditure) return;
     const parsed = parseFloat(String(dailyGoalInput).replace(',', '.'));
     const clamped = clampDailyGoal(parsed);
     setDailyGoal(clamped);
@@ -848,13 +856,22 @@ export default function SettingsScreen() {
         <Text style={[styles.headerTitle, { color: colors.text }]}>{t.settingsTitle}</Text>
       </View>
 
-      <ScrollView contentContainerStyle={styles.content} indicatorStyle={theme === 'light' ? 'black' : 'white'} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(40, nativeTabBottomInset + 16) }]} scrollIndicatorInsets={{ bottom: nativeTabBottomInset }} indicatorStyle={theme === 'light' ? 'black' : 'white'} keyboardShouldPersistTaps="handled">
         {/* 1. Daily Goal */}
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <Text style={[styles.label, { color: colors.text }]}>{t.dailyGoal}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 8 }}>
+            <Text style={{ flex: 1, color: colors.text, fontWeight: '600' }}>{t.goalFromEstimateTitle}</Text>
+            <Switch accessibilityLabel={t.goalFromEstimateTitle} disabled={!expenditureEstimateEnabled}
+              accessibilityState={{ disabled: !expenditureEstimateEnabled, checked: goalFollowsExpenditure }}
+              value={goalFollowsExpenditure} onValueChange={setGoalFollowsExpenditure}
+              trackColor={{ true: colors.accent, false: colors.border }} />
+          </View>
+          <Text style={[styles.hint, { color: colors.muted }]}>{t.goalFromEstimateHint}</Text>
           <View style={styles.row}>
             <TextInput
-              value={dailyGoalInput}
+              value={goalFollowsExpenditure ? String(dailyGoal) : dailyGoalInput}
+              editable={!goalFollowsExpenditure}
               onChangeText={setDailyGoalInput}
               onEndEditing={updateDailyGoal}
               keyboardType="numeric"
@@ -865,11 +882,16 @@ export default function SettingsScreen() {
             />
             <Text style={[styles.unit, { color: colors.muted }]}>kcal</Text>
           </View>
-          <Pressable accessibilityRole="button" onPress={() => setGoalProfileOpen(true)}
-            style={({ pressed }) => ({ marginTop: 12, minHeight: 46, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: colors.elemBorder, backgroundColor: colors.elemBg, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: pressed ? 0.7 : 1 })}>
+          <Pressable accessibilityRole="button" disabled={goalFollowsExpenditure} onPress={() => setGoalProfileOpen(true)}
+            style={({ pressed }) => ({ marginTop: 12, minHeight: 46, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: colors.elemBorder, backgroundColor: colors.elemBg, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: goalFollowsExpenditure ? 0.5 : pressed ? 0.7 : 1 })}>
             <Ionicons name="calculator-outline" size={20} color={colors.text} />
             <Text style={{ flexShrink: 1, fontWeight: '700', color: colors.text, textAlign: 'center' }}>{t.dailyGoalCalculate}</Text>
           </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={t.deficitCalculator} onPress={() => setDeficitOpen(true)} style={{ marginTop: 12, padding: 12, minHeight: 46, borderWidth: 1, borderRadius: 12, borderColor: colors.elemBorder, backgroundColor: colors.elemBg, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' }}>
+            <Ionicons name="calculator-outline" size={20} color={colors.text} />
+            <Text style={{ color: colors.text, fontWeight: '700', flexShrink: 1 }}>{t.deficitCalculator}</Text>
+          </Pressable>
+          {deficitOpen && <CalorieDeficitDialog colors={colors} onClose={() => setDeficitOpen(false)} />}
           {goalProfileOpen && <RestingProfileDialog colors={colors} onClose={() => setGoalProfileOpen(false)} onSaveTotal={value => {
             const goal = clampDailyGoal(value);
             setDailyGoal(goal);
@@ -1023,6 +1045,18 @@ export default function SettingsScreen() {
           <Text style={[styles.label, { color: colors.text, marginBottom: 10 }]}>{t.weekStartTitle}</Text>
           <ChoiceBox value={weekStart} onChange={setWeekStart} colors={colors} label={t.weekStartTitle}
             options={[{ value: 'monday', label: t.weekMonday }, { value: 'sunday', label: t.weekSunday }]} />
+        </View>
+
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.label, { color: colors.text }]}>{t.homeEnergyDisplay}</Text>
+          <Text style={[styles.hint, { color: colors.muted }]}>{t.homeEnergyDisplayHint}</Text>
+          {[
+            [t.showHomeBurnedCalories, showHomeBurnedCalories, setShowHomeBurnedCalories],
+            [t.showHomeActiveCalories, showHomeActiveCalories, setShowHomeActiveCalories],
+          ].map(([label, value, onValueChange]) => <View key={label} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 }}>
+            <Text style={{ flex: 1, color: colors.text, fontWeight: '600' }}>{label}</Text>
+            <Switch accessibilityLabel={label} value={value} onValueChange={onValueChange} trackColor={{ false: colors.elemBg, true: colors.accent }} />
+          </View>)}
         </View>
 
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -1307,8 +1341,8 @@ export default function SettingsScreen() {
 
       {/* Add/Edit Custom Model Modal */}
       <Modal visible={addingModel} transparent animationType="fade" onRequestClose={closeModelModal}>
-        <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-          <Pressable style={[styles.modalContent, { backgroundColor: colors.modalBg, borderColor: colors.border, width: '90%' }]} onPress={() => { }}>
+        <DialogBackdrop as={KeyboardAvoidingView} style={styles.modalOverlay} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+          <DialogSurface as={Pressable} style={[styles.modalContent, { backgroundColor: colors.modalBg, borderColor: colors.border, width: '90%' }]} onPress={() => { }}>
             <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20 }}>
               <Text style={[styles.modalTitle, { color: colors.text, marginBottom: 16 }]}>
                 {editingModel ? t.aiEditModel : t.addCustomModelBtn}
@@ -1343,14 +1377,14 @@ export default function SettingsScreen() {
                 </Pressable>
               </View>
             </ScrollView>
-          </Pressable>
-        </KeyboardAvoidingView>
+          </DialogSurface>
+        </DialogBackdrop>
       </Modal>
 
       {/* Add/Edit Category Modal */}
       <Modal visible={addingCategory} transparent animationType="fade" onRequestClose={closeCategoryModal}>
-        <Pressable style={styles.modalOverlay} onPress={closeCategoryModal}>
-          <Pressable style={[styles.modalContent, { backgroundColor: colors.modalBg, borderColor: colors.border, width: '90%' }]} onPress={() => { }}>
+        <DialogBackdrop as={Pressable} style={styles.modalOverlay} onPress={closeCategoryModal}>
+          <DialogSurface as={Pressable} style={[styles.modalContent, { backgroundColor: colors.modalBg, borderColor: colors.border, width: '90%' }]} onPress={() => { }}>
             <ScrollView contentContainerStyle={{ padding: 20 }}>
               <Text style={[styles.modalTitle, { color: colors.text, marginBottom: 16 }]}>
                 {editingCategory ? (t.editMealTitle || 'Edit') : (t.addCategoryBtn || 'Add Category')}
@@ -1374,8 +1408,8 @@ export default function SettingsScreen() {
                 </Pressable>
               </View>
             </ScrollView>
-          </Pressable>
-        </Pressable>
+          </DialogSurface>
+        </DialogBackdrop>
       </Modal>
 
       {macroGoalsOpen && <MacroGoalsDialog colors={colors} onClose={() => setMacroGoalsOpen(false)} />}

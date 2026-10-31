@@ -1,3 +1,4 @@
+import DialogSurface, { DialogBackdrop } from './DialogSurface';
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -27,8 +28,8 @@ export default function MealTimesSettings({ colors }) {
       <Ionicons name="chevron-forward" size={20} color={colors.muted} />
     </Pressable>
     {open && <Modal transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,.55)', justifyContent: 'center', padding: 24 }}>
-        <View accessibilityViewIsModal style={{ width: '100%', maxWidth: 520, alignSelf: 'center', maxHeight: '90%', borderRadius: 18, backgroundColor: colors.modalBg, borderWidth: 1, borderColor: colors.border }}>
+      <DialogBackdrop as={KeyboardAvoidingView} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,.55)', justifyContent: 'center', padding: 24 }}>
+        <DialogSurface accessibilityViewIsModal style={{ width: '100%', maxWidth: 520, alignSelf: 'center', maxHeight: '90%', borderRadius: 18, backgroundColor: colors.modalBg, borderWidth: 1, borderColor: colors.border }}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 14 }}>
             <Text style={{ color: colors.text, fontSize: 20, fontWeight: '800' }}>{t.mealTimesTitle}</Text>
             <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t.mealTimesHint}</Text>
@@ -49,8 +50,8 @@ export default function MealTimesSettings({ colors }) {
               <Pressable onPress={save} style={{ flex: 1, padding: 14, alignItems: 'center', borderRadius: 12, backgroundColor: colors.accent }}><Text style={{ color: colors.onAccent, fontWeight: '700' }}>{t.save}</Text></Pressable>
             </View>
           </ScrollView>
-        </View>
-      </KeyboardAvoidingView>
+        </DialogSurface>
+      </DialogBackdrop>
     </Modal>}
   </>;
 }

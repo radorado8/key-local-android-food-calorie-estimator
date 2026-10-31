@@ -426,3 +426,36 @@ test('manual history refresh covers seven completed local days across year and D
   assert.equal(burnedHistory.recentBurnedDates(7, new Date('2027-01-02T12:00:00+01:00')).join(','), '2027-01-01,2026-12-31,2026-12-30,2026-12-29,2026-12-28,2026-12-27,2026-12-26');
   assert.equal(burnedHistory.recentBurnedDates(1, new Date('2026-03-30T00:10:00+02:00'))[0], '2026-03-29');
 });
+
+test('iOS Health observers follow both energy types and clean up when disconnected', () => {
+  const subscribed = [], removed = [], callbacks = [];
+  const api = load('../src/api/healthConnect.ios.js', {
+    '@kingstinct/react-native-healthkit': { subscribeToChanges: (type, callback) => {
+      subscribed.push(type); callbacks.push(callback);
+      return { remove: () => removed.push(type) };
+    } },
+    '../utils/calorieExpenditure': utils,
+  });
+  let changes = 0;
+  const unsubscribe = api.subscribeHealthChanges(() => changes++);
+  assert.equal(subscribed.length, 2);
+  assert.ok(subscribed.some(type => type.endsWith('ActiveEnergyBurned')));
+  assert.ok(subscribed.some(type => type.endsWith('BasalEnergyBurned')));
+  callbacks[0](); callbacks[1]();
+  assert.equal(changes, 2);
+  unsubscribe();
+  assert.deepEqual(removed, subscribed);
+});
+
+test('partial Health observer registration failure removes the registered observer', () => {
+  let removed = 0, count = 0;
+  const api = load('../src/api/healthConnect.ios.js', {
+    '@kingstinct/react-native-healthkit': { subscribeToChanges: () => {
+      if (++count === 2) throw new Error('unavailable');
+      return { remove: () => removed++ };
+    } },
+    '../utils/calorieExpenditure': utils,
+  });
+  api.subscribeHealthChanges(() => {});
+  assert.equal(removed, 1);
+});

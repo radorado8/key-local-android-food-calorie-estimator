@@ -1,3 +1,4 @@
+import DialogSurface, { DialogBackdrop } from './DialogSurface';
 import { typography } from '../theme/palette';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -46,9 +47,9 @@ export default function WeightDialog({ visible, onCancel, onConfirm, colors }) {
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel} statusBarTranslucent={true}>
-      <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <DialogBackdrop as={KeyboardAvoidingView} style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onCancel} />
-        <View style={[styles.card, { backgroundColor: currentColors.modalBg || currentColors.card, borderColor: currentColors.border }]}>
+        <DialogSurface style={[styles.card, { backgroundColor: currentColors.modalBg || currentColors.card, borderColor: currentColors.border }]}>
           <Text style={[styles.title, { color: currentColors.text }]}>{t.weightTitle}</Text>
           <Text style={[styles.subtitle, { color: currentColors.muted }]}>
             {t.weightSubtitle}
@@ -78,8 +79,8 @@ export default function WeightDialog({ visible, onCancel, onConfirm, colors }) {
               <Text style={[styles.btnText, { color: currentColors.onAccent }]}>{t.confirm}</Text>
             </Pressable>
           </View>
-        </View>
-      </KeyboardAvoidingView>
+        </DialogSurface>
+      </DialogBackdrop>
     </Modal>
   );
 }

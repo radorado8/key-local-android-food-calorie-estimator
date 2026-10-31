@@ -2,6 +2,7 @@ import {
   isHealthDataAvailable,
   queryStatisticsForQuantity,
   requestAuthorization,
+  subscribeToChanges,
 } from '@kingstinct/react-native-healthkit';
 
 import { estimateDailyExpenditure, getExpenditureDateRanges, localDateKey, validEnergy } from '../utils/calorieExpenditure';
@@ -104,4 +105,16 @@ export async function getHistoricalBurnedCalories(dates) {
     }));
   }
   return values;
+}
+
+// HealthKit observer queries notify us while the app is open when new samples arrive.
+export function subscribeHealthChanges(callback) {
+  const subscriptions = [];
+  try {
+    for (const type of ENERGY_TYPES) subscriptions.push(subscribeToChanges(type, callback));
+  } catch (error) {
+    subscriptions.forEach(subscription => subscription.remove());
+    return () => {};
+  }
+  return () => subscriptions.forEach(subscription => subscription.remove());
 }

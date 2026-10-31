@@ -1,3 +1,4 @@
+import { mealTimestamp } from '../utils/latestMeal';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import { restoreImageUris } from '../utils/restoreImageUris';
@@ -33,8 +34,17 @@ async function initLocalCache() {
     return initPromise;
 }
 
+// dateObj is a derived UI value; a previously saved value may be stale after editing.
+function mealSnapshot() {
+    return localMealsCache.map(meal => {
+        const timestamp = mealTimestamp(meal);
+        return timestamp === null ? { ...meal, dateObj: null } : { ...meal, dateObj: new Date(timestamp) };
+    });
+}
+
 function notifyLocalListeners() {
-    localListeners.forEach(cb => cb(localMealsCache));
+    const snapshot = mealSnapshot();
+    localListeners.forEach(cb => cb(snapshot));
 }
 
 async function saveLocalCache() {
@@ -140,13 +150,15 @@ export async function getAllMeals() {
 }
 
 export function subscribeToMeals(useLocalStorageIgnored, callback) {
-    // Initial load
+    let subscribed = true;
     initLocalCache().then(() => {
-        callback(localMealsCache);
+        if (subscribed) callback(mealSnapshot());
+    }).catch(error => {
+        if (subscribed) console.error('Failed to subscribe to meals', error);
     });
-
     localListeners.push(callback);
     return () => {
+        subscribed = false;
         localListeners = localListeners.filter(l => l !== callback);
     };
 }

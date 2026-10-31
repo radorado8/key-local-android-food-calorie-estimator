@@ -16,7 +16,7 @@ export function getPalette(mode, selected = 'original') {
       bg: dark ? '#0B0F14' : '#F8FAFC',
       card: dark ? 'rgba(255,255,255,0.06)' : '#FFFFFF',
       modalBg: dark ? '#161B22' : '#FFFFFF',
-      text, muted, accent, border,
+      text, muted, accent, border, success: dark ? '#4ADE80' : '#15803D',
       elemBg: dark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
       elemBorder: dark ? 'rgba(255,255,255,0.12)' : '#A8B4C3',
       btn: dark ? '#CFFAFE' : '#0D94881A', btnText: dark ? '#000000' : accent,
@@ -36,7 +36,7 @@ export function getPalette(mode, selected = 'original') {
   const border = dark ? '#3B4655' : '#A8B4C3';
   return {
     bg: dark ? darkBg : lightBg, card, modalBg: card,
-    text: dark ? '#F3F6FA' : '#1B2838', muted, accent, border,
+    text: dark ? '#F3F6FA' : '#1B2838', muted, accent, border, success: dark ? '#4ADE80' : '#15803D',
     elemBg: dark ? '#263344' : '#EDF1F6', elemBorder: border,
     btn: dark ? `${darkAccent}18` : `${lightAccent}14`, btnText: accent,
     onAccent: dark ? '#142131' : '#FFFFFF',

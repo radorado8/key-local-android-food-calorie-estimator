@@ -1,3 +1,4 @@
+import DialogSurface, { DialogBackdrop } from './DialogSurface';
 import { typography } from '../theme/palette';
 import React, { useState } from 'react';
 import { Modal, KeyboardAvoidingView, Platform, ScrollView, View, Text, TextInput, Pressable, Switch, StyleSheet } from 'react-native';
@@ -19,8 +20,8 @@ export default function MacroGoalsDialog({ colors, onClose }) {
     onClose();
   };
   return <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-    <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-      <View style={[styles.card, { backgroundColor: colors.modalBg }]}>
+    <DialogBackdrop as={KeyboardAvoidingView} style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <DialogSurface style={[styles.card, { backgroundColor: colors.modalBg }]}>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
           <Text style={[styles.title, { color: colors.text }]}>{t.macroGoalsTitle}</Text>
           <Text style={[styles.subtitle, { color: colors.muted }]}>{`${dailyGoal.toLocaleString()} kcal`}</Text>
@@ -46,8 +47,8 @@ export default function MacroGoalsDialog({ colors, onClose }) {
             <Pressable onPress={save} style={[styles.button, { backgroundColor: colors.accent }]}><Text style={[styles.buttonLabel, { color: colors.onAccent }]}>{t.save}</Text></Pressable>
           </View>
         </ScrollView>
-      </View>
-    </KeyboardAvoidingView>
+      </DialogSurface>
+    </DialogBackdrop>
   </Modal>;
 }
 const styles = StyleSheet.create({

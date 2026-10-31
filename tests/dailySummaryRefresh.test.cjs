@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const babel = require('@babel/core');
+const homeEnergy = {};
+vm.runInNewContext(babel.transformSync(fs.readFileSync(require.resolve('../src/utils/homeEnergyDisplay.js'), 'utf8'), { babelrc: false, configFile: false, plugins: ['@babel/plugin-transform-modules-commonjs'] }).code, { exports: homeEnergy });
 const mealTypes = {};
 vm.runInNewContext(babel.transformSync(fs.readFileSync(require.resolve('../src/utils/mealTypes.js'), 'utf8'), { babelrc: false, configFile: false, plugins: ['@babel/plugin-transform-modules-commonjs'] }).code, { exports: mealTypes });
 
@@ -30,6 +32,7 @@ function harness(platform = 'android') {
     'react-native-svg': {},
     '../utils/calorieExpenditure': { localDateKey: date => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}` },
     '../utils/mealTypes': mealTypes,
+    '../utils/homeEnergyDisplay': homeEnergy,
     '../utils/latestMeal': { getLatestMeal: () => null },
     './MealElapsedIndicator': 'MealElapsedIndicator',
     '../api/mealService': { subscribeToMeals: (_, callback) => { subscriptions++; callback(meals); return () => {}; } },

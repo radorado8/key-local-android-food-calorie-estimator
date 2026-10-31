@@ -1,6 +1,6 @@
 export function mealTimestamp(meal) {
   // In-memory records and restored backups may use different timestamp shapes.
-  for (const raw of [meal?.dateObj, meal?.timestamp]) {
+  for (const raw of [meal?.timestamp, meal?.dateObj]) {
     if (raw == null) continue;
     const date = raw?.toDate ? raw.toDate() : raw?.seconds != null
       ? new Date(raw.seconds * 1000) : new Date(raw);

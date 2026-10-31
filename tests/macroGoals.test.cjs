@@ -12,6 +12,7 @@ const { resolveMacroGoals, validMacroGoals } = moduleExports;
 test('automatic targets follow calories with 4/4/9 energy factors', () => {
   assert.equal(JSON.stringify(resolveMacroGoals(2100)), JSON.stringify({ protein: 105, carbs: 263, fat: 70 }));
   assert.equal(JSON.stringify(resolveMacroGoals(2000)), JSON.stringify({ protein: 100, carbs: 250, fat: 67 }));
+  assert.equal(JSON.stringify(resolveMacroGoals(0)), JSON.stringify({ protein: 0, carbs: 0, fat: 0 }));
 });
 test('custom gram targets survive calorie changes and storage round trips', () => {
   const custom = JSON.parse(JSON.stringify({ protein: 120.5, carbs: 210, fat: 65 }));

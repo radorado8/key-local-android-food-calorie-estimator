@@ -1,3 +1,4 @@
+import DialogSurface, { DialogBackdrop } from './DialogSurface';
 import { typography } from '../theme/palette';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -20,7 +21,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTranslation } from '../hooks/useTranslation';
 
@@ -43,6 +44,7 @@ export default function MealEditDialog({ visible, initialMeal, onCancel, onSave,
   const [savingImage, setSavingImage] = useState(false);
   const savingImageRef = useRef(false);
   const [showCamera, setShowCamera] = useState(false);
+  const [cameraReady, setCameraReady] = useState(false);
   const [cameraFlash, setCameraFlash] = useState('off');
   const [capturingPhoto, setCapturingPhoto] = useState(false);
 
@@ -113,7 +115,7 @@ export default function MealEditDialog({ visible, initialMeal, onCancel, onSave,
     };
 
     const onKeyboardHide = () => {
-      Animated.timing(translateY, {
+        Animated.timing(translateY, {
         toValue: 0,
         duration: Platform.OS === 'ios' ? 250 : 150,
         useNativeDriver: true,
@@ -196,6 +198,7 @@ export default function MealEditDialog({ visible, initialMeal, onCancel, onSave,
           return;
         }
         setCameraFlash('off');
+        setCameraReady(false);
         setShowCamera(true);
         return;
       }
@@ -217,7 +220,7 @@ export default function MealEditDialog({ visible, initialMeal, onCancel, onSave,
   };
 
   const captureEditPhoto = async () => {
-    if (!editCameraRef.current || capturingPhoto) return;
+    if (!editCameraRef.current || !cameraReady || capturingPhoto) return;
     setCapturingPhoto(true);
     try {
       const photo = await editCameraRef.current.takePictureAsync({ quality: 0.8, shutterSound: false });
@@ -261,10 +264,56 @@ export default function MealEditDialog({ visible, initialMeal, onCancel, onSave,
     }
   };
 
+  const cameraView = (
+    <View style={[styles.cameraOverlay, Platform.OS === 'android' ? { flex: 1 } : StyleSheet.absoluteFill]} collapsable={false}>
+      <SafeAreaProvider style={{ flex: 1 }}>
+            <CameraView
+              ref={editCameraRef}
+              style={{ flex: 1 }}
+              facing="back"
+              flash={cameraFlash}
+              onCameraReady={() => setCameraReady(true)}
+              onMountError={event => {
+                setShowCamera(false);
+                Alert.alert(t.errorTitle || 'Error', event?.message || t.captureError || 'Could not open the camera.');
+              }}
+            />
+            <SafeAreaView edges={['top', 'left', 'right']} pointerEvents="box-none" style={styles.cameraTopBar}>
+            <Pressable
+              onPress={() => setShowCamera(false)}
+              style={styles.cameraClose}
+              accessibilityRole="button"
+              accessibilityLabel={t.cancel}
+              testID="editor-camera-cancel"
+              hitSlop={8}
+            >
+              <Ionicons name="close" size={26} color="#fff" />
+            </Pressable>
+            </SafeAreaView>
+            <View style={[styles.editCameraControls, { bottom: Math.max(insets.bottom, 20) + 24 }]}>
+              <Pressable onPress={() => setCameraFlash(value => value === 'off' ? 'on' : 'off')} style={styles.cameraFlashButton}>
+                <Ionicons name={cameraFlash === 'on' ? 'flash' : 'flash-off'} size={22} color="#fff" />
+              </Pressable>
+              <Pressable
+                onPress={captureEditPhoto}
+                disabled={capturingPhoto || !cameraReady}
+                style={[styles.cameraShutter, (capturingPhoto || !cameraReady) && { opacity: 0.5 }]}
+                accessibilityRole="button"
+                accessibilityLabel={t.cameraShort || 'Take photo'}
+                testID="editor-camera-shutter"
+              >
+                <View style={styles.cameraShutterInner} />
+              </Pressable>
+              <View style={styles.cameraControlSpacer} />
+            </View>
+      </SafeAreaProvider>
+          </View>
+  );
+
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel} statusBarTranslucent={true}>
-      <View style={styles.backdrop}>
-        <Animated.View style={[styles.card, { backgroundColor: currentColors.modalBg || (currentColors.card === 'rgba(255,255,255,0.06)' ? '#161B22' : currentColors.card), borderColor: currentColors.border, transform: [{ translateY }] }]}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={() => showCamera ? setShowCamera(false) : onCancel()} statusBarTranslucent={true}>
+      <DialogBackdrop style={styles.backdrop}>
+        <DialogSurface as={Animated.View} style={[styles.card, { backgroundColor: currentColors.modalBg || (currentColors.card === 'rgba(255,255,255,0.06)' ? '#161B22' : currentColors.card), borderColor: currentColors.border, transform: [{ translateY }] }]}>
           <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             {(imageUri) && (
               <View style={{ marginBottom: 4 }}>
@@ -442,48 +491,20 @@ export default function MealEditDialog({ visible, initialMeal, onCancel, onSave,
               </Pressable>
             </View>
           </ScrollView>
-        </Animated.View>
+        </DialogSurface>
 
-        {visible && showCamera && (
-          <View style={[StyleSheet.absoluteFillObject, styles.cameraOverlay]}>
-            <CameraView
-              ref={editCameraRef}
-              style={StyleSheet.absoluteFill}
-              facing="back"
-              flash={cameraFlash}
-            />
-            <Pressable
-              onPress={() => setShowCamera(false)}
-              style={[styles.cameraClose, { top: insets.top + 12 }]}
-              accessibilityRole="button"
-              accessibilityLabel={t.cancel}
-            >
-              <Ionicons name="close" size={26} color="#fff" />
-            </Pressable>
-            <View style={[styles.editCameraControls, { bottom: Math.max(insets.bottom, 20) + 24 }]}>
-              <Pressable onPress={() => setCameraFlash(value => value === 'off' ? 'on' : 'off')} style={styles.cameraFlashButton}>
-                <Ionicons name={cameraFlash === 'on' ? 'flash' : 'flash-off'} size={22} color="#fff" />
-              </Pressable>
-              <Pressable
-                onPress={captureEditPhoto}
-                disabled={capturingPhoto}
-                style={[styles.cameraShutter, capturingPhoto && { opacity: 0.5 }]}
-                accessibilityRole="button"
-                accessibilityLabel={t.cameraShort || 'Take photo'}
-              >
-                <View style={styles.cameraShutterInner} />
-              </Pressable>
-              <View style={styles.cameraControlSpacer} />
-            </View>
-          </View>
-        )}
-      </View>
+        {visible && showCamera && (Platform.OS === 'android' ? (
+          <Modal visible transparent={false} animationType="slide" hardwareAccelerated onRequestClose={() => setShowCamera(false)}>
+            {cameraView}
+          </Modal>
+        ) : cameraView)}
+      </DialogBackdrop>
 
       {/* Category Picker Modal */}
       {showCategoryPicker && (
         <Modal visible={true} transparent animationType="fade" onRequestClose={() => setShowCategoryPicker(false)}>
-          <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', padding: 20 }} onPress={() => setShowCategoryPicker(false)}>
-            <View style={{ backgroundColor: currentColors.modalBg || (currentColors.card === 'rgba(255,255,255,0.06)' ? '#161B22' : currentColors.card), borderRadius: 16, borderWidth: 1, borderColor: currentColors.border, maxHeight: '60%' }}>
+          <DialogBackdrop as={Pressable} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', padding: 20 }} onPress={() => setShowCategoryPicker(false)}>
+            <DialogSurface style={{ backgroundColor: currentColors.modalBg || (currentColors.card === 'rgba(255,255,255,0.06)' ? '#161B22' : currentColors.card), borderRadius: 16, borderWidth: 1, borderColor: currentColors.border, maxHeight: '60%' }}>
               <ScrollView bounces={false}>
                 <Pressable
                   style={{ padding: 16, borderBottomWidth: 1, borderBottomColor: currentColors.border, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
@@ -503,8 +524,8 @@ export default function MealEditDialog({ visible, initialMeal, onCancel, onSave,
                   </Pressable>
                 ))}
               </ScrollView>
-            </View>
-          </Pressable>
+            </DialogSurface>
+          </DialogBackdrop>
         </Modal>
       )}
       {analysisFlow}
@@ -621,9 +642,18 @@ const styles = StyleSheet.create({
     elevation: 100,
     backgroundColor: '#000',
   },
-  cameraClose: {
+  cameraTopBar: {
     position: 'absolute',
-    left: 18,
+    zIndex: 2,
+    elevation: 2,
+    top: 0,
+    left: 0,
+    right: 0,
+    paddingTop: 12,
+    paddingHorizontal: 18,
+    alignItems: 'flex-start',
+  },
+  cameraClose: {
     width: 44,
     height: 44,
     borderRadius: 22,
@@ -633,6 +663,8 @@ const styles = StyleSheet.create({
   },
   editCameraControls: {
     position: 'absolute',
+    zIndex: 2,
+    elevation: 2,
     left: 0,
     right: 0,
     paddingHorizontal: 36,

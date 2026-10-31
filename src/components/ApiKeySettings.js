@@ -1,3 +1,4 @@
+import DialogSurface, { DialogBackdrop } from './DialogSurface';
 import { typography } from '../theme/palette';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -101,9 +102,9 @@ export default function ApiKeySettings({ colors, children }) {
         </View>
       </>}
       <Modal visible={!!editor} transparent animationType="fade" onRequestClose={close}>
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.overlay}>
+        <DialogBackdrop as={KeyboardAvoidingView} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.overlay}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.modalScroll}>
-            <View style={[styles.dialog, { backgroundColor: colors.modalBg }]}>
+            <DialogSurface style={[styles.dialog, { backgroundColor: colors.modalBg }]}>
               <Text style={[styles.title, label]}>{providerLabel} · {editor?.id ? t.aiEditKey : t.aiAddKey}</Text>
               <Text style={label}>{t.aiKeyName}</Text>
               <TextInput autoFocus value={name} onChangeText={setName} maxLength={80} editable={!busy} style={[styles.input, button, label]} placeholder={t.aiKeyName} placeholderTextColor={colors.muted} />
@@ -117,9 +118,9 @@ export default function ApiKeySettings({ colors, children }) {
                 <Pressable disabled={busy} onPress={close} style={[styles.button, button, { flex: 1 }]}><Text style={label}>{t.cancel}</Text></Pressable>
                 <Pressable disabled={busy || (!editor?.id && !secret.trim())} onPress={save} style={[styles.button, { flex: 1, backgroundColor: colors.accent, opacity: busy || (!editor?.id && !secret.trim()) ? 0.5 : 1 }]}><Text style={{ color: colors.onAccent, fontWeight: '700' }}>{busy ? '…' : t.save}</Text></Pressable>
               </View>
-            </View>
+            </DialogSurface>
           </ScrollView>
-        </KeyboardAvoidingView>
+        </DialogBackdrop>
       </Modal>
     </View>
   );

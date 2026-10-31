@@ -42,3 +42,11 @@ test('new meal is immediately selected from a live snapshot before any restart',
   assert.equal(latest, fresh);
   assert.equal(Math.max(0, Math.floor((Date.parse(fresh.timestamp) - output.mealTimestamp(latest)) / 60000)), 0);
 });
+
+test('persisted meal timestamp takes precedence over stale derived date after editing', () => {
+  const { mealTimestamp } = output;
+  const old = '2026-10-20T12:00:00Z';
+  const staleToday = new Date('2026-10-27T12:00:00Z');
+  assert.equal(mealTimestamp({ timestamp: old, dateObj: staleToday }), Date.parse(old));
+  assert.equal(mealTimestamp({ timestamp: 'invalid', dateObj: staleToday }), staleToday.getTime());
+});

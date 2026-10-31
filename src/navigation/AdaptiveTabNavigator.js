@@ -7,7 +7,7 @@ import { splitDashboardLayout } from '../utils/splitDashboardLayout';
 import NativeTabRail from './NativeTabRail';
 import { usesNativeTabRail } from './nativeTabPolicy';
 import { isIOSAppOnMac } from '../utils/platformEnvironment';
-import { PaneWidthContext, PaneVisibleContext } from './PaneWidthContext';
+import { NativeTabBottomInsetContext, PaneWidthContext, PaneVisibleContext } from './PaneWidthContext';
 
 function AdaptiveTabNavigator({ children, screenOptions, initialRouteName, ...rest }) {
   const { state, navigation, descriptors, NavigationContent } = useNavigationBuilder(TabRouter, {
@@ -64,7 +64,7 @@ function AdaptiveTabNavigator({ children, screenOptions, initialRouteName, ...re
       <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8} style={{ color, flexShrink: 1, fontSize: compact ? 10 : 11, fontWeight: '700', textAlign: 'center', paddingHorizontal: 3 }}>{options.title || route.name}</Text>
     </Pressable>;
   };
-  const content = <View style={{ flex: 1, backgroundColor: colors.bg }} onLayout={event => {
+  const content = (bottomInset = 0) => <View style={{ flex: 1, backgroundColor: colors.bg }} onLayout={event => {
       const { width, height } = event.nativeEvent.layout;
       setSize(previous => previous.width === width && previous.height === height ? previous : { width, height });
     }}>
@@ -73,18 +73,18 @@ function AdaptiveTabNavigator({ children, screenOptions, initialRouteName, ...re
             viewBox a zero-sized viewport while a fold transition is drawing. */}
         <View pointerEvents={showScanner ? 'auto' : 'none'} accessibilityElementsHidden={!showScanner} importantForAccessibility={showScanner ? 'auto' : 'no-hide-descendants'}
           style={[{ minWidth: 1, minHeight: 1, width: Math.max(1, layout.split ? layout.homeWidth : availableWidth) }, !showScanner && { position: 'absolute', top: 0, bottom: 0, left: insets.left, opacity: 0, zIndex: -1 }]}>
-          <PaneWidthContext.Provider value={layout.split ? layout.homeWidth : availableWidth}><SafeAreaProvider style={{ flex: 1, minWidth: 1, minHeight: 1 }}>{loaded.current.has(scanner.key) && descriptors[scanner.key].render()}</SafeAreaProvider></PaneWidthContext.Provider>
+          <NativeTabBottomInsetContext.Provider value={bottomInset}><PaneWidthContext.Provider value={layout.split ? layout.homeWidth : availableWidth}><SafeAreaProvider style={{ flex: 1, minWidth: 1, minHeight: 1 }}>{loaded.current.has(scanner.key) && descriptors[scanner.key].render()}</SafeAreaProvider></PaneWidthContext.Provider></NativeTabBottomInsetContext.Provider>
         </View>
         <View pointerEvents={showDetails ? 'auto' : 'none'} accessibilityElementsHidden={!showDetails} importantForAccessibility={showDetails ? 'auto' : 'no-hide-descendants'}
           style={[{ flex: 1, minWidth: 1, minHeight: 1, borderLeftWidth: layout.split && !layout.homeOnRight ? 1 : 0, borderRightWidth: layout.split && layout.homeOnRight ? 1 : 0, borderLeftColor: colors.border, borderRightColor: colors.border }, !showDetails && { position: 'absolute', top: 0, bottom: 0, left: insets.left, right: insets.right, opacity: 0, zIndex: -1 }]}>
-          <PaneWidthContext.Provider value={layout.split ? layout.detailWidth : availableWidth}><SafeAreaProvider style={{ flex: 1, minWidth: 1, minHeight: 1 }}>
+          <NativeTabBottomInsetContext.Provider value={bottomInset}><PaneWidthContext.Provider value={layout.split ? layout.detailWidth : availableWidth}><SafeAreaProvider style={{ flex: 1, minWidth: 1, minHeight: 1 }}>
             {details.map(route => {
               if (!loaded.current.has(route.key)) return null;
               const visible = (layout.split ? detail.key : focused.key) === route.key;
               return <View key={route.key} pointerEvents={visible ? 'auto' : 'none'} accessibilityElementsHidden={!visible} importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
                 style={[{ flex: 1, minWidth: 1, minHeight: 1 }, !visible && { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, opacity: 0, zIndex: -1 }]}><PaneVisibleContext.Provider value={showDetails && visible}>{descriptors[route.key].render()}</PaneVisibleContext.Provider></View>;
             })}
-          </SafeAreaProvider></PaneWidthContext.Provider>
+          </SafeAreaProvider></PaneWidthContext.Provider></NativeTabBottomInsetContext.Provider>
         </View>
       </View>
       {!nativeTabs && !hideBar && <View style={{ flexShrink: 0, backgroundColor: colors.tabBg, borderTopWidth: 1, borderTopColor: colors.tabBorder, paddingBottom: bottom, paddingLeft: insets.left, paddingRight: insets.right }}>
@@ -95,8 +95,8 @@ function AdaptiveTabNavigator({ children, screenOptions, initialRouteName, ...re
       </View>}
     </View>;
   return <NavigationContent>{nativeTabs
-    ? <NativeTabRail state={state} navigation={navigation} descriptors={descriptors} hidden={hideBar} split={layout.split} detailKey={detail.key} onGeometry={setNativeFrame}>{content}</NativeTabRail>
-    : content}</NavigationContent>;
+    ? <NativeTabRail state={state} navigation={navigation} descriptors={descriptors} hidden={hideBar} split={layout.split} detailKey={detail.key} onGeometry={setNativeFrame}>{({ bottomInset }) => content(bottomInset)}</NativeTabRail>
+    : content()}</NavigationContent>;
 }
 
 export const createAdaptiveTabNavigator = createNavigatorFactory(AdaptiveTabNavigator);

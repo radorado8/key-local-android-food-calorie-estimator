@@ -1,3 +1,4 @@
+import { homeEnergyDisplay } from '../utils/homeEnergyDisplay';
 import { mealTypeAt } from '../utils/mealTypes';
 import { localDateKey } from '../utils/calorieExpenditure';
 import { getLatestMeal } from '../utils/latestMeal';
@@ -11,7 +12,7 @@ import { useSettings } from '../state/SettingsContext';
 
 export default function DailySummary({ dailyGoal = 2100, colors, useLocalStorage = false, onPress, burnedCalories = null, estimatedBurnedCalories = null, expenditureEstimateEnabled = false, healthConnectEnabled = false, latestMeal = null }) {
   const t = useTranslation();
-  const { language, macroGoals, activeCalories, showMealElapsed, mealTypeStarts } = useSettings();
+  const { language, macroGoals, activeCalories, showMealElapsed, mealTypeStarts, showHomeActiveCalories, showHomeBurnedCalories, appliedDeficit, usesEstimatedDailyGoal } = useSettings();
   const [totals, setTotals] = useState({ calories: 0, protein: 0, carbs: 0, fat: 0 });
   const [loading, setLoading] = useState(true);
   const [observedLatestMeal, setObservedLatestMeal] = useState(latestMeal);
@@ -154,11 +155,15 @@ export default function DailySummary({ dailyGoal = 2100, colors, useLocalStorage
   }, [useLocalStorage, currentDayKey, dailyGoal, language]);
 
   const todayCalories = totals.calories;
-  const showEstimatedCalories = healthConnectEnabled && expenditureEstimateEnabled && Number.isFinite(estimatedBurnedCalories);
-  const showBurnedCalories = healthConnectEnabled && (Number.isFinite(burnedCalories) || showEstimatedCalories);
+  const { showEstimatedCalories, showBurnedCalories, showActiveCalories, showEnergyTable, energyArcCount } = homeEnergyDisplay({
+    healthEnabled: healthConnectEnabled, estimateEnabled: expenditureEstimateEnabled, estimate: estimatedBurnedCalories,
+    burned: burnedCalories, active: activeCalories, showBurned: showHomeBurnedCalories, showActive: showHomeActiveCalories,
+  });
+  const targetFromEstimate = usesEstimatedDailyGoal && showEstimatedCalories;
   const effectiveDailyGoal = Number(dailyGoal);
   const remaining = effectiveDailyGoal - todayCalories;
   const isOverGoal = remaining < 0;
+  const remainingColor = isOverGoal ? colors.danger : colors.success;
 
   const [weekData, setWeekData] = useState([]);
 
@@ -172,10 +177,10 @@ export default function DailySummary({ dailyGoal = 2100, colors, useLocalStorage
   const stroke = 18;
   const cx = size / 2;
   const cy = 145;
-  const splitStroke = showEstimatedCalories ? 10 : 14.5;
+  const splitStroke = energyArcCount === 3 ? 10 : 14.5;
   const inwardArcExpansion = (splitStroke - 8) / 2;
-  const ringRadiusX = showBurnedCalories ? 149.5 - inwardArcExpansion : 143;
-  const ringRadiusY = showBurnedCalories ? 138 - inwardArcExpansion : 133;
+  const ringRadiusX = energyArcCount > 1 ? 149.5 - inwardArcExpansion : 143;
+  const ringRadiusY = energyArcCount > 1 ? 138 - inwardArcExpansion : 133;
   const createRingArc = (radiusX, radiusY, reverse = false) => {
     const arcOffsetX = radiusX / Math.SQRT2;
     const arcOffsetY = radiusY / Math.SQRT2;
@@ -189,20 +194,35 @@ export default function DailySummary({ dailyGoal = 2100, colors, useLocalStorage
   const burnedRadiusY = ringRadiusY - splitStroke;
   const burnedArc = createRingArc(burnedRadiusX, burnedRadiusY);
   const burnedRingLength = getArcLength(burnedRadiusX, burnedRadiusY);
-  const burnedProgress = Math.max(0, Math.min(1, Number(burnedCalories) / (Number(dailyGoal) || 1)));
+  const burnedProgress = Math.max(0, Math.min(1, Number(showBurnedCalories ? burnedCalories : activeCalories) / (Number(dailyGoal) || 1)));
   const burnedColor = colors.macros?.carbs || colors.accent;
   const activeColor = colors.danger;
-  const activeShare = Number.isFinite(activeCalories) && Number.isFinite(burnedCalories) && burnedCalories > 0
+  const activeShare = showActiveCalories && showBurnedCalories && Number.isFinite(activeCalories) && Number.isFinite(burnedCalories) && burnedCalories > 0
     ? Math.max(0, Math.min(1, activeCalories / burnedCalories)) : 0;
   const activeRingLength = burnedRingLength * burnedProgress * activeShare;
   const passiveRingLength = burnedRingLength * burnedProgress - activeRingLength;
 
-  const estimatedRadiusX = burnedRadiusX - splitStroke;
-  const estimatedRadiusY = burnedRadiusY - splitStroke;
+  const estimatedRadiusX = ringRadiusX - splitStroke * (energyArcCount - 1);
+  const estimatedRadiusY = ringRadiusY - splitStroke * (energyArcCount - 1);
   const estimatedArc = createRingArc(estimatedRadiusX, estimatedRadiusY);
   const estimatedRingLength = getArcLength(estimatedRadiusX, estimatedRadiusY);
   const estimatedProgress = Math.max(0, Math.min(1, Number(estimatedBurnedCalories) / (Number(dailyGoal) || 1)));
   const estimatedColor = colors.accent;
+  const visibleBurnedColor = showBurnedCalories ? burnedColor : activeColor;
+  const calorieRows = [
+    { label: t.caloriesIntakeLabel, value: todayCalories, color: colors.calories, emphasized: true },
+    ...(showEstimatedCalories ? [{ label: targetFromEstimate ? t.dailyGoalLabel : t.caloriesDailyExpenditureLabel, value: targetFromEstimate ? dailyGoal : estimatedBurnedCalories, color: estimatedColor }] : []),
+    ...(targetFromEstimate ? [{ label: isOverGoal ? t.overGoal : t.remainingLabel, value: Math.abs(remaining), color: remainingColor }] : []),
+    ...(showBurnedCalories ? [{ label: t.caloriesBurnedLabel, value: burnedCalories, color: burnedColor, compact: true }] : []),
+    ...(showActiveCalories ? [{ label: t.caloriesActiveLabel, value: activeCalories, color: activeColor, compact: true }] : []),
+    ...(!targetFromEstimate ? [
+      { label: t.dailyGoalLabel, value: dailyGoal, color: colors.muted, secondary: true },
+      { label: isOverGoal ? t.overGoal : t.remainingLabel, value: Math.abs(remaining), color: remainingColor },
+    ] : []),
+    ...(appliedDeficit > 0 ? [{ label: t.deficitLabel, value: appliedDeficit, color: colors.danger, secondary: true, labelColor: colors.danger }] : []),
+  ];
+  const tableHeight = calorieRows.reduce((height, row) => height + (row.emphasized ? 28 : row.secondary ? 18 : row.compact ? 21 : 24), 0);
+  const tableScale = ringScale * Math.min(1, 112 / tableHeight);
 
   // Chart settings (matching web)
   const maxChartVal = Math.max(effectiveDailyGoal, ...weekData.map(d => d.calories)) * 1.1;
@@ -239,14 +259,16 @@ export default function DailySummary({ dailyGoal = 2100, colors, useLocalStorage
       <View style={{ width: '100%', alignItems: 'center' }}>
       <View style={[styles.ringWrap, { height: ringHeight * ringScale }]} onLayout={event => setRingWidth(event.nativeEvent.layout.width)}>
         <Svg width="100%" height={ringHeight * ringScale} viewBox={`0 0 ${size} ${ringHeight}`}>
-          {showBurnedCalories ? (
+          {energyArcCount > 1 ? (
             <>
               <Path d={ringArc} stroke={colors.border || "rgba(255,255,255,0.12)"} strokeWidth={splitStroke} fill="none" strokeLinecap="round" />
               {progress > 0 && <Path d={ringArc} stroke={colors.calories} strokeWidth={splitStroke} fill="none" strokeLinecap="round" strokeDasharray={`${ringLength * progress} ${ringLength}`} />}
+              {(showBurnedCalories || showActiveCalories) && <>
               <Path d={burnedArc} stroke={colors.border || "rgba(255,255,255,0.12)"} strokeWidth={splitStroke} fill="none" strokeLinecap="round" />
-              {burnedProgress > 0 && <Path d={burnedArc} stroke={burnedColor} strokeWidth={splitStroke} fill="none" strokeLinecap="round" strokeDasharray={`${burnedRingLength * burnedProgress} ${burnedRingLength}`} />}
+              {burnedProgress > 0 && <Path d={burnedArc} stroke={visibleBurnedColor} strokeWidth={splitStroke} fill="none" strokeLinecap="round" strokeDasharray={`${burnedRingLength * burnedProgress} ${burnedRingLength}`} />}
               {activeRingLength > 0 && <Path d={burnedArc} stroke={activeColor} strokeWidth={splitStroke} fill="none" strokeLinecap="round"
                 strokeDasharray={`${activeRingLength} ${burnedRingLength}`} strokeDashoffset={-passiveRingLength} />}
+              </>}
               {showEstimatedCalories && <>
                 <Path d={estimatedArc} stroke={colors.border || "rgba(255,255,255,0.12)"} strokeWidth={splitStroke} fill="none" strokeLinecap="round" />
                 {estimatedProgress > 0 && <Path d={estimatedArc} stroke={estimatedColor} strokeWidth={splitStroke} fill="none" strokeLinecap="round" strokeDasharray={`${estimatedRingLength * estimatedProgress} ${estimatedRingLength}`} />}
@@ -319,17 +341,12 @@ export default function DailySummary({ dailyGoal = 2100, colors, useLocalStorage
 
 
         <Pressable
-          style={[styles.center, showBurnedCalories && styles.splitCenter, showEstimatedCalories && styles.estimatedCenter, { top: (showBurnedCalories ? 110 : 76) * ringScale }]}
+          style={[styles.center, showEnergyTable && styles.splitCenter, showEstimatedCalories && styles.estimatedCenter, { top: (showEnergyTable ? 110 : 76) * ringScale, bottom: showEnergyTable ? 26 * ringScale : 0 }]}
           onPress={onPress}
         >
-          {showBurnedCalories ? (
-            <View style={[styles.calorieTable, { width: 204 * ringScale, transform: [{ translateX: -12 * ringScale }] }]}>
-              <CalorieRow scale={ringScale} label={t.caloriesIntakeLabel} value={todayCalories} color={colors.calories} colors={colors} emphasized />
-              {showEstimatedCalories && <CalorieRow scale={ringScale} label={t.caloriesDailyExpenditureLabel} value={estimatedBurnedCalories} color={estimatedColor} colors={colors} />}
-              <CalorieRow scale={ringScale} label={t.caloriesBurnedLabel} value={burnedCalories} color={burnedColor} colors={colors} />
-              <CalorieRow scale={ringScale} label={t.caloriesActiveLabel} value={activeCalories} color={activeColor} colors={colors} />
-              <CalorieRow scale={ringScale} label={t.dailyGoalLabel} value={dailyGoal} color={colors.muted} colors={colors} secondary />
-              <CalorieRow scale={ringScale} label={isOverGoal ? t.overGoal : t.remainingLabel} value={Math.abs(remaining)} color={isOverGoal ? colors.danger : colors.muted} colors={colors} secondary />
+          {showEnergyTable ? (
+            <View style={[styles.calorieTable, { width: 184 * ringScale, transform: [{ translateX: -6 * ringScale }] }]}>
+              {calorieRows.map(row => <CalorieRow key={`${row.label}:${tableScale}`} {...row} scale={tableScale} colors={colors} />)}
             </View>
           ) : (
             <>
@@ -338,9 +355,10 @@ export default function DailySummary({ dailyGoal = 2100, colors, useLocalStorage
                 <Text style={[styles.kcalUnit, { color: colors.calories }]}>kcal</Text>
               </View>
               <Text style={[styles.goalText, { color: colors.muted }]}>{t.dailyGoalLabel}: {Number(dailyGoal).toLocaleString()} kcal</Text>
-              <Text style={[styles.remainingText, { color: isOverGoal ? colors.danger : colors.muted }]}>
-                {Math.round(Math.abs(remaining)).toLocaleString()} kcal {isOverGoal ? t.overGoal : t.remainingLabel}
+              <Text style={[styles.remainingText, { color: remainingColor }]}>
+                <Text style={{ fontSize: 18 }}>{Math.round(Math.abs(remaining)).toLocaleString()}</Text> kcal {isOverGoal ? t.overGoal : t.remainingLabel}
               </Text>
+              {appliedDeficit > 0 && <Text style={{ color: colors.danger, fontSize: 14 * ringScale, fontWeight: '800' }}>{t.deficitLabel}: {appliedDeficit.toLocaleString()} kcal</Text>}
             </>
           )}
         </Pressable>
@@ -358,17 +376,19 @@ export default function DailySummary({ dailyGoal = 2100, colors, useLocalStorage
   );
 }
 
-function CalorieRow({ label, value, color, colors, secondary = false, emphasized = false, scale = 1 }) {
+function CalorieRow({ label, value, color, colors, secondary = false, emphasized = false, compact = false, scale = 1, labelColor }) {
   // Explicit line boxes avoid platform font metrics overflowing neighbouring rows.
   // Scale the grid with the ring; each cell can also shrink long labels/numbers.
-  const rowHeight = (emphasized ? 28 : secondary ? 18 : 24) * scale;
-  const valueSize = (emphasized ? 26.4 : secondary ? 16.5 : 22) * scale;
+  const rowHeight = (emphasized ? 28 : secondary ? 18 : compact ? 21 : 24) * scale;
+  const valueSize = (emphasized ? 26.4 : secondary ? 16.5 : compact ? 19.5 : 22) * scale;
+  const formattedValue = Number.isFinite(Number(value)) && value != null ? Math.round(Number(value)).toLocaleString() : '—';
+  const fittedValueSize = valueSize * Math.min(1, 6 / formattedValue.length);
   return <View style={[styles.calorieTableRow, { height: rowHeight, gap: 3 * scale }]}>
     <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} allowFontScaling={false}
-      style={[styles.tableLabel, { color: colors.muted, fontSize: 13.2 * scale, lineHeight: 17 * scale }]}>{label}</Text>
-    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} allowFontScaling={false}
-      style={[styles.tableValue, { width: 80 * scale, color, fontSize: valueSize, lineHeight: rowHeight, fontWeight: secondary ? '600' : '800' }]}>
-      {Number.isFinite(Number(value)) && value != null ? Math.round(Number(value)).toLocaleString() : '—'}
+      style={[styles.tableLabel, { color: labelColor || colors.muted, fontSize: 13.2 * scale, lineHeight: 17 * scale }]}>{label}</Text>
+    <Text numberOfLines={1} allowFontScaling={false}
+      style={[styles.tableValue, { width: 80 * scale, color, fontSize: fittedValueSize, lineHeight: rowHeight, fontWeight: secondary ? '600' : '800' }]}>
+      {formattedValue}
     </Text>
     <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} allowFontScaling={false}
       style={[styles.tableUnit, { width: 25 * scale, color, fontSize: 11 * scale, lineHeight: 15 * scale, marginBottom: 2 * scale }]}>kcal</Text>
@@ -376,7 +396,7 @@ function CalorieRow({ label, value, color, colors, secondary = false, emphasized
 }
 
 function Macro({ label, value, goal, color, colors, goalLabel, onPress }) {
-  const progress = Math.max(0, Math.min(1, value / goal));
+  const progress = Math.max(0, Math.min(1, value / (goal > 0 ? goal : 1)));
   const radius = 40;
   const offset = radius / Math.sqrt(2);
   const arc = `M ${50 - offset} ${41 + offset} A ${radius} ${radius} 0 1 1 ${50 + offset} ${41 + offset}`;

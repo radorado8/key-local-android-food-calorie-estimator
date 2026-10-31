@@ -29,7 +29,7 @@ function getLocalDateKey(d) {
 
 export default function AnalyticsScreen() {
     const t = useTranslation();
-    const { analyticsRangeModes, setAnalyticsRangeModes, weekStart, theme, dailyGoal, useLocalStorage, language, showCalorieFatEquivalent, healthConnectEnabled, burnedCaloriesHistory } = useSettings();
+    const { analyticsRangeModes, setAnalyticsRangeModes, weekStart, theme, dailyGoal, goalFollowsExpenditure, useLocalStorage, language, showCalorieFatEquivalent, healthConnectEnabled, burnedCaloriesHistory } = useSettings();
     const burnedLabel = language === 'sk' ? 'Spálené' : t.caloriesBurnedLabel;
     const showBurned = healthConnectEnabled || Object.keys(burnedCaloriesHistory || {}).length > 0;
     const [selectedDay, setSelectedDay] = useState(null);
@@ -251,7 +251,7 @@ export default function AnalyticsScreen() {
                                 {chartData.map((d, i) => {
                                     const barH = Math.max(2, (d.calories / maxVal) * chartH);
                                     const x = i * (barW + barGap);
-                                    const isOver = viewMode !== 'year' && d.calories > dailyGoal;
+                                    const isOver = !goalFollowsExpenditure && viewMode !== 'year' && d.calories > dailyGoal;
                                     const barColor = d.isToday ? colors.accent : (isOver ? colors.danger : colors.calories);
 
                                     return (
@@ -316,7 +316,7 @@ export default function AnalyticsScreen() {
                             <View style={[styles.legendDot, { backgroundColor: '#3B82F6' }]} />
                             <Text style={[styles.legendText, { color: colors.muted }]}>{t.dailyGoalLabel || 'Denný cieľ'}</Text>
                         </View>}
-                        {viewMode !== 'year' && <View style={styles.legendItem}>
+                        {viewMode !== 'year' && !goalFollowsExpenditure && <View style={styles.legendItem}>
                             <View style={[styles.legendDot, { backgroundColor: colors.danger }]} />
                             <Text style={[styles.legendText, { color: colors.muted }]}>{t.overGoalLabel || 'Nad cieľom'}</Text>
                         </View>}

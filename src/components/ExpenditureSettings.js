@@ -1,3 +1,4 @@
+import DialogSurface, { DialogBackdrop } from './DialogSurface';
 import React, { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useSettings } from '../state/SettingsContext';
@@ -23,7 +24,7 @@ export default function ExpenditureSettings({ colors }) {
   };
   const sources = { manual: t.restingSourceManual, health: t.restingSourceHealth, saved: t.restingSourceSaved, zero: t.restingSourceZero, garmin: t.garminEstimateHint };
   return <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-    <Text style={[styles.title, { color: colors.text }]}>{t.caloriesEstimatedLabel}</Text>
+    <Text style={[styles.title, { color: colors.text }]}>{t.fullDayExpenditureEstimate}</Text>
     <Text style={[styles.hint, { color: colors.muted }]}>{garminMode ? t.garminEstimateHint : t.expenditureEstimateHint}</Text>
     {['android', 'ios'].includes(Platform.OS) && <View style={[styles.row, { marginBottom: 12 }]}>
       <Text style={[styles.label, { flex: 1, color: colors.text }]}>{t.garminModeTitle}</Text>
@@ -34,7 +35,7 @@ export default function ExpenditureSettings({ colors }) {
       selected={expenditureEstimateEnabled} label={expenditureEstimateEnabled ? t.expenditureDisable : t.expenditureEnable} />
     <Text style={[styles.label, { color: colors.text, marginTop: 12 }]}>{t.restingCalories}: {Math.round(restingCaloriesBaseline).toLocaleString()} kcal</Text>
     <Text style={[styles.hint, { color: colors.muted }]}>{sources[restingCaloriesSource]}</Text>
-    <Text style={[styles.label, { color: colors.macros.protein }]}>{t.caloriesEstimatedLabel}: {estimatedBurnedCalories.toLocaleString()} kcal</Text>
+    <Text style={[styles.label, { color: colors.macros.protein }]}>{t.fullDayExpenditureEstimate}: {estimatedBurnedCalories.toLocaleString()} kcal</Text>
     <Text style={[styles.label, { color: colors.text }]}>{garminMode ? t.garminActiveLabel : t.activeCaloriesLabel}: {activeCaloriesAvailable ? `${Math.round(activeCalories).toLocaleString()} kcal` : '—'}</Text>
     {additionalBurnedCalories > 0 && <Text style={[styles.label, { color: colors.text }]}>{t.additionalBurnedTitle}: {additionalBurnedCalories.toLocaleString()} kcal</Text>}
     {!activeCaloriesAvailable && additionalBurnedCalories === 0 && <Text style={[styles.hint, { color: colors.muted }]}>{t.expenditureNoActive}</Text>}
@@ -85,8 +86,8 @@ export function RestingProfileDialog({ colors, onClose, onSaveTotal }) {
     onClose();
   };
   return <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-    <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-      <View style={[styles.dialog, { backgroundColor: colors.modalBg }]}>
+    <DialogBackdrop as={KeyboardAvoidingView} style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <DialogSurface style={[styles.dialog, { backgroundColor: colors.modalBg }]}>
         <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 12 }}>
           <Text style={[styles.title, { color: colors.text }]}>{onSaveTotal ? t.dailyGoalCalculate : t.restingCalculate}</Text>
           {[[ 'age', t.profileAge ], [ 'height', t.profileHeight ], [ 'weight', t.profileWeight ]].map(([key, label]) =>
@@ -112,8 +113,8 @@ export function RestingProfileDialog({ colors, onClose, onSaveTotal }) {
           <Button colors={colors} style={{ flex: 1 }} onPress={onClose} label={t.cancel} />
           <Button colors={colors} style={{ flex: 1 }} filled onPress={save} label={t.save} />
         </View>
-      </View>
-    </KeyboardAvoidingView>
+      </DialogSurface>
+    </DialogBackdrop>
   </Modal>;
 }
 

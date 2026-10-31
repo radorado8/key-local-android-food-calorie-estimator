@@ -1,3 +1,4 @@
+import DialogSurface, { DialogBackdrop } from '../components/DialogSurface';
 import ChoiceBox from '../components/ChoiceBox';
 import { addFavorite } from '../api/favoritesService';
 import { scaleFavoriteByWeight } from '../api/weightAnalysis';
@@ -6,6 +7,7 @@ import { dashboardButtonHeights, latestMealFitsInitially } from '../utils/dashbo
 import LatestMealBar from '../components/LatestMealBar';
 import { getLatestMeal } from '../utils/latestMeal';
 import { typography } from '../theme/palette';
+import { useNativeTabBottomInset } from '../navigation/PaneWidthContext';
 import React, { useRef, useState, useEffect, useLayoutEffect, useCallback } from 'react';
 import {
   Alert,
@@ -88,6 +90,7 @@ export default function ScannerScreen({ navigation, route, cameraContext = null,
   const t = useTranslation();
   const { galleryPhotoReviewEnabled, dailyGoal, aiModel, reasoningLevel, aiProvider, claudeVoiceProvider, language, theme, useLocalStorage, saveFoodImages, autoSaveEnabled, autoSaveSeconds, burnedCalories, estimatedBurnedCalories, expenditureEstimateEnabled, healthConnectEnabled } = useSettings();
   const insets = useSafeAreaInsets();
+  const nativeTabBottomInset = useNativeTabBottomInset();
   const audioRecordingRef = useRef(null);
   const [isRecording, setIsRecording] = useState(false);
   const [recordingDurationMillis, setRecordingDurationMillis] = useState(0);
@@ -108,15 +111,15 @@ export default function ScannerScreen({ navigation, route, cameraContext = null,
   // displays the dashboard remains scrollable instead of hiding this panel.
   const latestMealVisible = showLatestMeal === true && !!latestMeal;
   const dashboardSizes = dashboardButtonHeights(
-    dashboardHeight,
+    Math.max(0, dashboardHeight - nativeTabBottomInset),
     dashboardParts.summary + (latestMealVisible ? latestMealFixedHeight : 0),
     latestMealVisible,
     fontScale
   );
   useEffect(() => {
     if (!hydrated || showLatestMeal !== null || !measuredDashboard || !dashboardHeight) return;
-    setShowLatestMeal(latestMealFitsInitially(dashboardHeight, dashboardParts.summary, fontScale));
-  }, [hydrated, showLatestMeal, measuredDashboard, dashboardHeight, dashboardParts.summary, fontScale, setShowLatestMeal]);
+    setShowLatestMeal(latestMealFitsInitially(Math.max(0, dashboardHeight - nativeTabBottomInset), dashboardParts.summary, fontScale));
+  }, [hydrated, showLatestMeal, measuredDashboard, dashboardHeight, nativeTabBottomInset, dashboardParts.summary, fontScale, setShowLatestMeal]);
 
   const didLongPressRef = useRef(false);
   const [weightDialogOpen, setWeightDialogOpen] = useState(false);
@@ -966,7 +969,7 @@ export default function ScannerScreen({ navigation, route, cameraContext = null,
   // Idle state (Dashboard)
   return (
     <SafeAreaView style={cameraOnly ? { position: 'absolute', width: 0, height: 0 } : [styles.safe, { backgroundColor: colors.bg }]} edges={['right', 'left', 'top']}>
-      {!cameraOnly && <ScrollView style={{ flex: 1, minHeight: 0 }} onLayout={event => setDashboardHeight(event.nativeEvent.layout.height)} contentContainerStyle={styles.dashboardContainer} indicatorStyle={theme === 'light' ? 'black' : 'white'}>
+      {!cameraOnly && <ScrollView style={{ flex: 1, minHeight: 0 }} onLayout={event => setDashboardHeight(event.nativeEvent.layout.height)} contentContainerStyle={[styles.dashboardContainer, { paddingBottom: 4 + nativeTabBottomInset }]} scrollIndicatorInsets={{ bottom: nativeTabBottomInset }} indicatorStyle={theme === 'light' ? 'black' : 'white'}>
         <View onLayout={event => measureDashboardPart('summary', event.nativeEvent.layout.height)} style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <DailySummary
             latestMeal={latestMeal}
@@ -1069,12 +1072,12 @@ export default function ScannerScreen({ navigation, route, cameraContext = null,
         transparent
         onRequestClose={closeFoodInput}
       >
-        <KeyboardAvoidingView
+        <DialogBackdrop as={KeyboardAvoidingView}
           style={styles.foodInputOverlay}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <Pressable style={StyleSheet.absoluteFill} onPress={closeFoodInput} />
-          <View style={[styles.foodInputDialog, { backgroundColor: colors.modalBg, borderColor: colors.border }]}>
+          <DialogSurface style={[styles.foodInputDialog, { backgroundColor: colors.modalBg, borderColor: colors.border }]}>
             <Text style={[styles.foodInputTitle, { color: colors.text }]}>{t.addFoodText}</Text>
             <TextInput
               ref={foodInputRef}
@@ -1105,8 +1108,8 @@ export default function ScannerScreen({ navigation, route, cameraContext = null,
                 <Text style={[styles.dialogButtonText, { color: colors.onAccent }]}>{t.confirm}</Text>
               </Pressable>
             </View>
-          </View>
-        </KeyboardAvoidingView>
+          </DialogSurface>
+        </DialogBackdrop>
       </Modal>
 
       <Modal
@@ -1146,6 +1149,9 @@ export default function ScannerScreen({ navigation, route, cameraContext = null,
 
             <Pressable
               style={styles.camBtnMain}
+              testID="camera-shutter"
+              accessibilityRole="button"
+              accessibilityLabel={t.cameraShort || 'Take photo'}
               onPress={() => handleCapture()}
             >
               <View style={styles.camBtnInner} />

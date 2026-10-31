@@ -1,3 +1,4 @@
+import DialogSurface, { DialogBackdrop } from './DialogSurface';
 import React, { useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -12,8 +13,8 @@ export default function ChoiceBox({ value, options, onChange, colors, label, dis
       <Ionicons name="chevron-down" size={18} color={colors.muted} />
     </Pressable>
     <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-      <Pressable accessible={false} onPress={() => setOpen(false)} style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,.55)' }}>
-        <View accessibilityViewIsModal style={{ backgroundColor: colors.modalBg, borderRadius: 16, padding: 12, maxHeight: '80%' }}>
+      <DialogBackdrop as={Pressable} accessible={false} onPress={() => setOpen(false)} style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,.55)' }}>
+        <DialogSurface accessibilityViewIsModal style={{ backgroundColor: colors.modalBg, borderRadius: 16, padding: 12, maxHeight: '80%' }}>
           <Text style={{ color: colors.muted, padding: 12 }}>{label}</Text>
           <ScrollView>
           {options.map(option => <Pressable key={option.value} accessibilityRole="button"
@@ -24,8 +25,8 @@ export default function ChoiceBox({ value, options, onChange, colors, label, dis
             {option.value === value && <Ionicons name="checkmark" size={20} color={colors.accent} />}
           </Pressable>)}
           </ScrollView>
-        </View>
-      </Pressable>
+        </DialogSurface>
+      </DialogBackdrop>
     </Modal>
   </>;
 }

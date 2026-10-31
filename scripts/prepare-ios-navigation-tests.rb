@@ -1,5 +1,6 @@
 # Add a disposable UI test target to the generated, gitignored Xcode project.
-# Run after `expo prebuild`, then xcodebuild test -scheme CaloriesAILocal -configuration Release.
+# Run after `expo prebuild`, then xcodebuild test -scheme CaloriesAILocal -configuration Release CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-.
+# Simulator HealthKit requires Xcode-generated simulated entitlements; do not disable code signing.
 require 'xcodeproj'
 require 'fileutils'
 root = File.expand_path('..', __dir__)

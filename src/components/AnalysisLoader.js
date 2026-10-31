@@ -69,7 +69,7 @@ export default function AnalysisLoader({ imageUri, inputType, inputText, onCance
                     </View>
                 )}
                 <View style={[styles.overlay, { backgroundColor: 'rgba(0,0,0,0.3)' }]}>
-                    <ActivityIndicator size="large" color={colors.accent} style={{ transform: [{ scale: 1.5 }] }} />
+                    <View style={styles.spinnerBackdrop}><ActivityIndicator animating size="large" color="#FFFFFF" accessibilityLabel={t.analyzing} style={{ width: 48, height: 48 }} /></View>
                 </View>
             </View>
 
@@ -152,8 +152,11 @@ const styles = StyleSheet.create({
         borderRadius: 8,
         backgroundColor: '#5EEAD4',
     },
+    spinnerBackdrop: { width: 72, height: 72, borderRadius: 36, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'center', alignItems: 'center' },
     overlay: {
-        ...StyleSheet.absoluteFillObject,
+        zIndex: 2,
+        elevation: 2,
+        ...StyleSheet.absoluteFill,
         justifyContent: 'center',
         alignItems: 'center',
     },

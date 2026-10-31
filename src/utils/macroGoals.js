@@ -7,6 +7,6 @@ export function validMacroGoals(value) {
 }
 export function resolveMacroGoals(calories, custom) {
   if (validMacroGoals(custom)) return custom;
-  const kcal = Number.isFinite(calories) && calories > 0 ? calories : 2100;
+  const kcal = Number.isFinite(calories) && calories >= 0 ? calories : 2100;
   return { protein: Math.round(kcal * 0.2 / 4), carbs: Math.round(kcal * 0.5 / 4), fat: Math.round(kcal * 0.3 / 9) };
 }

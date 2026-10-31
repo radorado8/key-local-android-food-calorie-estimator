@@ -1,4 +1,5 @@
 import { photoEditTranslations } from './photoEditTranslations';
+import { dailyGoalTranslations } from './dailyGoalTranslations';
 import { energyCsvTranslations } from './energyCsvTranslations';
 import { aiTranslations } from './aiTranslations';
 
@@ -2689,3 +2690,4 @@ for (const [language, values] of Object.entries(energyCsvTranslations)) {
 }
 
 for (const [language, values] of Object.entries(photoEditTranslations)) Object.assign(translations[language], values);
+for (const [language, values] of Object.entries(dailyGoalTranslations)) Object.assign(translations[language], values);

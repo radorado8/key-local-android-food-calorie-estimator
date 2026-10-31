@@ -7,11 +7,12 @@ import * as Localization from 'expo-localization';
 import { DEFAULT_PUBLIC_MODEL_ID } from '../config/aiModels';
 import { DEFAULT_MODELS, isAIProvider } from '../config/aiProviders';
 import { resolveMacroGoals, validMacroGoals } from '../utils/macroGoals';
+import { resolveDailyCalorieGoal } from '../utils/dailyCalorieGoal';
 
 import { COLOR_THEMES, getPalette } from '../theme/palette';
 import { calculateRestingProfile, estimateGarminExpenditure, estimateDailyExpenditure, localDateKey, rememberRestingEnergy, rememberDailyEnergyReading, resolveRestingBaseline, sanitizeRestingHistory, validEnergy } from '../utils/calorieExpenditure';
 import { burnedHistoryDates, sanitizeBurnedHistory, recentBurnedDates, reconcileBurnedHistory } from '../utils/burnedHistory';
-import { getHistoricalBurnedCalories, getCalorieExpenditure } from '../api/healthConnect';
+import { getHistoricalBurnedCalories, getCalorieExpenditure, subscribeHealthChanges } from '../api/healthConnect';
 
 import { normalizeReasoning } from '../config/reasoning';
 
@@ -22,7 +23,7 @@ const SettingsContext = createContext(null);
 export function SettingsProvider({ children }) {
   const [burnedCaloriesHistory, setBurnedCaloriesHistory] = useState({});
   const historyReadInFlight = useRef(false);
-  const [dailyGoal, setDailyGoal] = useState(2100);
+  const [manualDailyGoal, setDailyGoal] = useState(2100);
   const [customMacroGoals, setCustomMacroGoals] = useState(null);
   const [aiModel, setAiModel] = useState(DEFAULT_PUBLIC_MODEL_ID);
   const [aiProvider, setAiProvider] = useState('gemini');
@@ -39,6 +40,8 @@ export function SettingsProvider({ children }) {
   const [showCalorieFatEquivalent, setShowCalorieFatEquivalent] = useState(false);
   const [galleryPhotoReviewEnabled, setGalleryPhotoReviewEnabled] = useState(false);
   const [showLatestMeal, setShowLatestMeal] = useState(null);
+  const [showHomeActiveCalories, setShowHomeActiveCalories] = useState(true);
+  const [showHomeBurnedCalories, setShowHomeBurnedCalories] = useState(true);
   const [showMealElapsed, setShowMealElapsed] = useState(true);
   const [analyticsRangeModes, setAnalyticsRangeModes] = useState({ week: "rolling", fortnight: "rolling", month: "absolute", year: "rolling" });
   const [mealGapLimits, setMealGapLimits] = useState({ min: 1, max: 9 });
@@ -56,7 +59,10 @@ export function SettingsProvider({ children }) {
   const [autoSaveEnabled, setAutoSaveEnabled] = useState(true);
   const [autoSaveSeconds, setAutoSaveSeconds] = useState(10);
   const [healthConnectEnabled, setHealthConnectEnabled] = useState(false);
-  const [expenditureEstimateEnabled, setExpenditureEstimateEnabled] = useState(false);
+  const [expenditureEstimateEnabled, setEstimateEnabled] = useState(false);
+  const [calorieDeficit, setCalorieDeficit] = useState(0);
+  const [subtractCalorieDeficit, setSubtractCalorieDeficit] = useState(false);
+  const [goalFollowsExpenditure, setGoalFollowsExpenditure] = useState(false);
   const [garminModeEnabled, setGarminModeEnabled] = useState(false);
   const [garminRestingCalories, setGarminRestingCalories] = useState(2100);
   const [manualRestingCalories, setManualRestingCalories] = useState(null);
@@ -74,7 +80,9 @@ export function SettingsProvider({ children }) {
   const additionalBurnedCalories = additionalBurnedForDay(burnedCaloriesHistory, currentDay);
   const additionalCountsAsActive = burnedCaloriesHistory[currentDay]?.additionalCountsAsActive === true;
   const currentHealth = healthConnectEnabled && healthExpenditure.date === currentDay ? healthExpenditure : {};
-  const healthBurnedCalories = currentHealth.burnedCalories ?? null;
+  // Reuse today's last health reading while a fresh query is in flight or unavailable.
+  const cachedTodayTotal = dailyEnergyReading?.date === currentDay ? validEnergy(dailyEnergyReading.total) : null;
+  const healthBurnedCalories = currentHealth.burnedCalories ?? cachedTodayTotal;
   const burnedCalories = healthConnectEnabled ? adjustedBurnedTotal(healthBurnedCalories, additionalBurnedCalories) : null;
   const garminMode = ['android', 'ios'].includes(Platform.OS) && garminModeEnabled;
   const restingBaseline = garminMode ? { calories: garminRestingCalories, source: 'garmin' } : resolveRestingBaseline({ manual: manualRestingCalories,
@@ -97,6 +105,7 @@ export function SettingsProvider({ children }) {
   const activeCalories = adjustedBurnedTotal(baseActiveCalories, healthConnectEnabled && additionalCountsAsActive ? additionalBurnedCalories : 0);
   const activeCaloriesAvailable = validEnergy(activeCalories) !== null;
   const estimatedBurnedCalories = adjustedBurnedTotal(estimateDailyExpenditure(restingBaseline.calories, baseActiveCalories ?? 0), healthConnectEnabled ? additionalBurnedCalories : 0);
+  const { dailyGoal, baseDailyGoal, appliedDeficit, usesEstimate: usesEstimatedDailyGoal } = resolveDailyCalorieGoal(manualDailyGoal, estimatedBurnedCalories, expenditureEstimateEnabled, goalFollowsExpenditure, calorieDeficit, subtractCalorieDeficit);
   const healthReadVersion = useRef(0);
 
   useEffect(() => {
@@ -126,6 +135,8 @@ export function SettingsProvider({ children }) {
           if (typeof parsed?.showCalorieFatEquivalent === 'boolean') setShowCalorieFatEquivalent(parsed.showCalorieFatEquivalent);
           if (typeof parsed?.galleryPhotoReviewEnabled === 'boolean') setGalleryPhotoReviewEnabled(parsed.galleryPhotoReviewEnabled);
           if (typeof parsed?.showLatestMeal === 'boolean') setShowLatestMeal(parsed.showLatestMeal);
+          if (typeof parsed?.showHomeActiveCalories === 'boolean') setShowHomeActiveCalories(parsed.showHomeActiveCalories);
+          if (typeof parsed?.showHomeBurnedCalories === 'boolean') setShowHomeBurnedCalories(parsed.showHomeBurnedCalories);
           if (typeof parsed?.showMealElapsed === 'boolean') setShowMealElapsed(parsed.showMealElapsed);
           if (Number.isFinite(parsed?.mealGapLimits?.min) && Number.isFinite(parsed?.mealGapLimits?.max) && parsed.mealGapLimits.min >= 0 && parsed.mealGapLimits.max <= 24 && parsed.mealGapLimits.min < parsed.mealGapLimits.max) setMealGapLimits(parsed.mealGapLimits);
           if (validMealStarts(parsed?.mealTypeStarts)) setMealTypeStarts(parsed.mealTypeStarts);
@@ -146,7 +157,10 @@ export function SettingsProvider({ children }) {
           if (typeof parsed?.healthConnectEnabled === 'boolean') setHealthConnectEnabled(parsed.healthConnectEnabled);
           if (typeof parsed?.garminModeEnabled === 'boolean') setGarminModeEnabled(parsed.garminModeEnabled);
           if (validEnergy(parsed?.garminRestingCalories) !== null && parsed.garminRestingCalories <= 10000) setGarminRestingCalories(parsed.garminRestingCalories);
-          if (typeof parsed?.expenditureEstimateEnabled === 'boolean') setExpenditureEstimateEnabled(parsed.expenditureEstimateEnabled);
+          if (typeof parsed?.expenditureEstimateEnabled === 'boolean') setEstimateEnabled(parsed.expenditureEstimateEnabled);
+          if (Number.isInteger(parsed?.calorieDeficit) && parsed.calorieDeficit >= 0 && parsed.calorieDeficit <= 10000) setCalorieDeficit(parsed.calorieDeficit);
+          setSubtractCalorieDeficit(parsed?.subtractCalorieDeficit === true);
+          setGoalFollowsExpenditure(parsed?.goalFollowsExpenditure === true && parsed?.expenditureEstimateEnabled === true);
           if (validEnergy(parsed?.manualRestingCalories) !== null && parsed.manualRestingCalories <= 10000) setManualRestingCalories(parsed.manualRestingCalories);
           if (calculateRestingProfile(parsed?.restingEnergyProfile)) setRestingEnergyProfile(parsed.restingEnergyProfile);
           setRestingCaloriesHistory(sanitizeRestingHistory(parsed?.restingCaloriesHistory));
@@ -170,9 +184,9 @@ export function SettingsProvider({ children }) {
     if (!hydrated) return;
     AsyncStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ modelReasoning, burnedCaloriesHistory, aiProvider, providerModels, claudeVoiceProvider, dailyGoal, customMacroGoals, aiModel, language, theme, colorTheme, showCalorieFatEquivalent, galleryPhotoReviewEnabled, analyticsRangeModes, mealGapLimits, mealTypeStarts, weekStart, showMealElapsed, showLatestMeal, useLocalStorage, customModels, foodCategories, saveFoodImages, showImagesInHistory, showUniqueHistorySearchResults, termsAccepted, autoSaveEnabled, autoSaveSeconds, healthConnectEnabled, expenditureEstimateEnabled, garminModeEnabled, garminRestingCalories, manualRestingCalories, restingEnergyProfile, restingCaloriesHistory, dailyEnergyReading })
+      JSON.stringify({ modelReasoning, burnedCaloriesHistory, aiProvider, providerModels, claudeVoiceProvider, dailyGoal: manualDailyGoal, goalFollowsExpenditure, calorieDeficit, subtractCalorieDeficit, customMacroGoals, aiModel, language, theme, colorTheme, showCalorieFatEquivalent, galleryPhotoReviewEnabled, analyticsRangeModes, mealGapLimits, mealTypeStarts, weekStart, showMealElapsed, showHomeActiveCalories, showHomeBurnedCalories, showLatestMeal, useLocalStorage, customModels, foodCategories, saveFoodImages, showImagesInHistory, showUniqueHistorySearchResults, termsAccepted, autoSaveEnabled, autoSaveSeconds, healthConnectEnabled, expenditureEstimateEnabled, garminModeEnabled, garminRestingCalories, manualRestingCalories, restingEnergyProfile, restingCaloriesHistory, dailyEnergyReading })
     ).catch(() => { });
-  }, [modelReasoning, aiProvider, providerModels, claudeVoiceProvider, dailyGoal, customMacroGoals, aiModel, language, theme, colorTheme, showCalorieFatEquivalent, galleryPhotoReviewEnabled, analyticsRangeModes, mealGapLimits, mealTypeStarts, weekStart, showMealElapsed, showLatestMeal, useLocalStorage, customModels, foodCategories, saveFoodImages, showImagesInHistory, showUniqueHistorySearchResults, termsAccepted, autoSaveEnabled, autoSaveSeconds, healthConnectEnabled, expenditureEstimateEnabled, garminModeEnabled, garminRestingCalories, manualRestingCalories, restingEnergyProfile, restingCaloriesHistory, dailyEnergyReading, burnedCaloriesHistory, hydrated]);
+  }, [modelReasoning, aiProvider, providerModels, claudeVoiceProvider, manualDailyGoal, goalFollowsExpenditure, calorieDeficit, subtractCalorieDeficit, customMacroGoals, aiModel, language, theme, colorTheme, showCalorieFatEquivalent, galleryPhotoReviewEnabled, analyticsRangeModes, mealGapLimits, mealTypeStarts, weekStart, showMealElapsed, showHomeActiveCalories, showHomeBurnedCalories, showLatestMeal, useLocalStorage, customModels, foodCategories, saveFoodImages, showImagesInHistory, showUniqueHistorySearchResults, termsAccepted, autoSaveEnabled, autoSaveSeconds, healthConnectEnabled, expenditureEstimateEnabled, garminModeEnabled, garminRestingCalories, manualRestingCalories, restingEnergyProfile, restingCaloriesHistory, dailyEnergyReading, burnedCaloriesHistory, hydrated]);
 
   useEffect(() => {
     if (!hydrated || !healthConnectEnabled) return;
@@ -218,12 +232,20 @@ export function SettingsProvider({ children }) {
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'active') refreshBurnedCalories();
     });
+    let changeTimer;
+    const unsubscribeHealth = Platform.OS === 'ios' ? subscribeHealthChanges(() => {
+      if (AppState.currentState !== 'active') return;
+      clearTimeout(changeTimer);
+      changeTimer = setTimeout(() => refreshBurnedCalories(), 1500);
+    }) : () => {};
     const timer = setInterval(() => {
       if (AppState.currentState === 'active') refreshBurnedCalories();
-    }, (garminMode ? 1 : 5) * 60 * 1000);
+    }, (garminMode || Platform.OS === 'ios' ? 1 : 5) * 60 * 1000);
     return () => {
       ++healthReadVersion.current;
       subscription.remove();
+      unsubscribeHealth();
+      clearTimeout(changeTimer);
       clearInterval(timer);
     };
   }, [healthConnectEnabled, hydrated, garminMode]);
@@ -245,6 +267,20 @@ export function SettingsProvider({ children }) {
     return {
       hydrated,
       dailyGoal,
+      manualDailyGoal,
+      goalFollowsExpenditure,
+      usesEstimatedDailyGoal,
+      baseDailyGoal, appliedDeficit, calorieDeficit, subtractCalorieDeficit,
+      saveCalorieDeficit: (amount, subtract) => {
+        if (!Number.isInteger(amount) || amount < 0 || amount > 10000) return;
+        const apply = subtract === true;
+        if (apply && amount >= baseDailyGoal) return;
+        setCalorieDeficit(amount);
+        setSubtractCalorieDeficit(apply);
+      },
+      setGoalFollowsExpenditure: enabled => {
+        setGoalFollowsExpenditure(enabled === true && expenditureEstimateEnabled);
+      },
       setDailyGoal,
       macroGoals: resolveMacroGoals(dailyGoal, customMacroGoals),
       customMacroGoals,
@@ -276,6 +312,8 @@ export function SettingsProvider({ children }) {
       setMealTypeStarts,
       weekStart,
       setWeekStart,
+      showHomeActiveCalories, setShowHomeActiveCalories,
+      showHomeBurnedCalories, setShowHomeBurnedCalories,
       showMealElapsed,
       setShowMealElapsed,
       showLatestMeal,
@@ -315,7 +353,10 @@ export function SettingsProvider({ children }) {
       burnedCalories,
       estimatedBurnedCalories,
       expenditureEstimateEnabled,
-      setExpenditureEstimateEnabled,
+      setExpenditureEstimateEnabled: enabled => {
+        setEstimateEnabled(enabled);
+        if (!enabled) setGoalFollowsExpenditure(false);
+      },
       manualRestingCalories,
       setManualRestingCalories,
       restingEnergyProfile,
@@ -330,7 +371,7 @@ export function SettingsProvider({ children }) {
       setGarminRestingCalories,
       refreshBurnedCalories,
     };
-  }, [modelReasoning, aiProvider, providerModels, claudeVoiceProvider, hydrated, dailyGoal, customMacroGoals, aiModel, language, theme, colorTheme, showCalorieFatEquivalent, galleryPhotoReviewEnabled, analyticsRangeModes, mealGapLimits, mealTypeStarts, weekStart, showMealElapsed, showLatestMeal, useLocalStorage, customModels, foodCategories, saveFoodImages, showImagesInHistory, showUniqueHistorySearchResults, termsAccepted, autoSaveEnabled, autoSaveSeconds, healthConnectEnabled, burnedCaloriesHistory, burnedCalories, estimatedBurnedCalories, expenditureEstimateEnabled, manualRestingCalories, restingEnergyProfile, restingCaloriesHistory, garminModeEnabled, garminRestingCalories, activeCalories, currentDay, additionalBurnedCalories, additionalCountsAsActive, baseActiveCalories, currentHealth.burnedCalories, currentHealth.date, currentHealth.todayActiveCalories, activeCaloriesAvailable, restingBaseline.calories, restingBaseline.source, colorScheme]);
+  }, [modelReasoning, aiProvider, providerModels, claudeVoiceProvider, hydrated, dailyGoal, manualDailyGoal, goalFollowsExpenditure, calorieDeficit, subtractCalorieDeficit, baseDailyGoal, appliedDeficit, usesEstimatedDailyGoal, customMacroGoals, aiModel, language, theme, colorTheme, showCalorieFatEquivalent, galleryPhotoReviewEnabled, analyticsRangeModes, mealGapLimits, mealTypeStarts, weekStart, showMealElapsed, showHomeActiveCalories, showHomeBurnedCalories, showLatestMeal, useLocalStorage, customModels, foodCategories, saveFoodImages, showImagesInHistory, showUniqueHistorySearchResults, termsAccepted, autoSaveEnabled, autoSaveSeconds, healthConnectEnabled, burnedCaloriesHistory, burnedCalories, estimatedBurnedCalories, expenditureEstimateEnabled, manualRestingCalories, restingEnergyProfile, restingCaloriesHistory, garminModeEnabled, garminRestingCalories, activeCalories, currentDay, additionalBurnedCalories, additionalCountsAsActive, baseActiveCalories, currentHealth.burnedCalories, currentHealth.date, currentHealth.todayActiveCalories, activeCaloriesAvailable, restingBaseline.calories, restingBaseline.source, colorScheme]);
 
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;
 }

@@ -1,3 +1,4 @@
+import DialogSurface, { DialogBackdrop } from '../components/DialogSurface';
 import { reanalyzedMealPatch } from '../utils/reanalyzeMeal';
 import ScannerScreen from './ScannerScreen';
 import AddFoodButton from '../components/AddFoodButton';
@@ -497,8 +498,8 @@ export default function FavoritesScreen({ route, navigation }) {
 
             <Modal visible={listManagerOpen} transparent animationType="fade" onRequestClose={closeListManager}>
                 <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-                <Pressable style={styles.modalBackdrop} onPress={closeListManager}>
-                    <Pressable style={[styles.listModal, { backgroundColor: colors.card === 'rgba(255,255,255,0.06)' ? '#161B22' : colors.card, borderColor: colors.border }]} onPress={() => {}}>
+                <DialogBackdrop as={Pressable} style={styles.modalBackdrop} onPress={closeListManager}>
+                    <DialogSurface as={Pressable} style={[styles.listModal, { backgroundColor: colors.card === 'rgba(255,255,255,0.06)' ? '#161B22' : colors.card, borderColor: colors.border }]} onPress={() => {}}>
                         <View style={styles.listModalHeading}>
                             <Text style={[styles.listModalTitle, { color: colors.text }]}>Zoznamy obľúbených</Text>
                             <Pressable onPress={closeListManager}><Ionicons name="close" size={23} color={colors.muted} /></Pressable>
@@ -560,8 +561,8 @@ export default function FavoritesScreen({ route, navigation }) {
                             <Ionicons name="nutrition-outline" size={18} color={colors.accent} />
                             <Text style={{ color: colors.text, fontWeight: '700' }}>Pridať USDA základný zoznam (1 000)</Text>
                         </Pressable>
-                    </Pressable>
-                </Pressable>
+                    </DialogSurface>
+                </DialogBackdrop>
                 </KeyboardAvoidingView>
             </Modal>
 
