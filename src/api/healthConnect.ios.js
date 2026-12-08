@@ -1,6 +1,7 @@
 import {
   isHealthDataAvailable,
   queryStatisticsForQuantity,
+  querySources,
   requestAuthorization,
   subscribeToChanges,
 } from '@kingstinct/react-native-healthkit';
@@ -40,9 +41,15 @@ export async function hasTotalCaloriesPermission() {
   return (await getHealthConnectAvailability()) === 'available';
 }
 
-async function readEnergy(identifier, startDate, endDate) {
+async function readEnergy(identifier, startDate, endDate, garminMode = false) {
+  const filter = { date: { startDate, endDate } };
+  if (garminMode) {
+    const sources = await querySources(identifier, filter);
+    filter.sources = sources.filter(source => source.bundleIdentifier === 'com.garmin.connect.mobile');
+    if (!filter.sources.length) return null;
+  }
   const result = await queryStatisticsForQuantity(identifier, ['cumulativeSum'], {
-    unit: 'kcal', filter: { date: { startDate, endDate } },
+    unit: 'kcal', filter,
   });
   return validEnergy(result.sumQuantity?.quantity);
 }
@@ -55,24 +62,23 @@ export async function getCalorieExpenditure({ garminMode = false } = {}) {
   const todayEnd = new Date(todayStart);
   todayEnd.setDate(todayEnd.getDate() + 1);
   const end = garminMode ? todayEnd : now;
-  // HealthKit has no separate total-energy quantity. Read both components
-  // only to form the measured total; Garmin mode derives activity from that
-  // total and the configured resting budget, ignoring the active component.
+  // Sum energy quantities only. Workout records are not a third source of energy.
   const results = await Promise.allSettled([
-    readEnergy(ENERGY_TYPES[0], todayStart, end),
-    readEnergy(ENERGY_TYPES[1], todayStart, end),
+    readEnergy(ENERGY_TYPES[0], todayStart, end, garminMode),
+    readEnergy(ENERGY_TYPES[1], todayStart, end, garminMode),
     garminMode ? Promise.resolve(null) : readEnergy(ENERGY_TYPES[1], yesterdayStart, todayStart),
   ]);
   const [activeToday, restingToday, yesterdayResting] = results.map(r => r.status === 'fulfilled' ? r.value : null);
   return {
     ...empty,
     sampledAt: new Date().toISOString(),
+    garminOnly: garminMode,
     rawBurnedCalories: activeToday === null && restingToday === null
       ? null : (activeToday ?? 0) + (restingToday ?? 0),
     burnedCalories: activeToday === null && restingToday === null
       ? null : Math.round((activeToday ?? 0) + (restingToday ?? 0)),
-    todayActiveCalories: garminMode ? null : activeToday,
-    todayRestingCalories: garminMode ? null : restingToday,
+    todayActiveCalories: activeToday,
+    todayRestingCalories: restingToday,
     yesterdayRestingCalories: yesterdayResting,
     estimatedBurnedCalories: garminMode ? null : estimateDailyExpenditure(yesterdayResting, activeToday),
   };
@@ -86,7 +92,7 @@ export function openHealthConnectSettingsScreen() {
   // iOS exposes Health permissions in Settings > Health > Data Access & Devices.
 }
 
-export async function getHistoricalBurnedCalories(dates) {
+export async function getHistoricalBurnedCalories(dates, { garminMode = false } = {}) {
   if (!(await hasTotalCaloriesPermission())) return {};
   const values = {};
   for (let offset = 0; offset < dates.length; offset += 4) {
@@ -96,7 +102,7 @@ export async function getHistoricalBurnedCalories(dates) {
       const end = new Date(start);
       end.setDate(end.getDate() + 1);
       try {
-        const [active, resting] = await Promise.all(ENERGY_TYPES.map(type => readEnergy(type, start, end)));
+        const [active, resting] = await Promise.all(ENERGY_TYPES.map(type => readEnergy(type, start, end, garminMode)));
         if (active !== null || resting !== null) values[key] = {
           calories: Math.round((active ?? 0) + (resting ?? 0)),
           activeCalories: active, restingCalories: resting, checkedOn: localDateKey(),

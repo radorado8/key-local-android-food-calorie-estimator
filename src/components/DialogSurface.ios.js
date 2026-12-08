@@ -5,7 +5,7 @@ import { useSettings } from '../state/SettingsContext';
 
 const SystemMaterial = requireNativeViewManager('CaloriesPlatform');
 
-const DialogSurface = forwardRef(function DialogSurface({ as: Component = View, style, children, ...props }, ref) {
+const DialogSurface = forwardRef(function DialogSurface({ as: Component = View, material = 'glass', style, children, ...props }, ref) {
   const { theme } = useSettings();
   const baseStyle = typeof style === 'function' ? style({ pressed: false }) : style;
   const radius = StyleSheet.flatten(baseStyle)?.borderRadius ?? 16;
@@ -14,7 +14,7 @@ const DialogSurface = forwardRef(function DialogSurface({ as: Component = View, 
     : [style, styles.surface];
   return <Component ref={ref} {...props} style={surfaceStyle}>
     <SystemMaterial pointerEvents="none" accessible={false} accessibilityElementsHidden
-      dialogMaterial dialogDark={theme === 'dark'} dialogRadius={radius} style={StyleSheet.absoluteFill} />
+      dialogMaterial contentMaterial={material === 'regular'} dialogDark={theme === 'dark'} dialogRadius={radius} style={StyleSheet.absoluteFill} />
     {children}
   </Component>;
 });

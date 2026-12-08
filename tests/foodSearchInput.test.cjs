@@ -34,7 +34,16 @@ test('leaving or unmounting cancels selection queued by a search touch', () => {
   const env = mount(); env.handlers.selectAll(); env.blur(); env.flush(); assert.equal(env.state().selections.length, 0);
   const other = mount(); other.handlers.selectAll(); other.cleanup(); other.flush(); assert.equal(other.state().selections.length, 0);
 });
-test('repeated touch and focus events select once and an empty query is safe', () => {
+test('an empty query never queues selection that could erase newly typed text', () => {
   const env = mount(''); env.handlers.selectAll(); env.handlers.selectAll(); env.flush();
-  assert.equal(env.state().selections.length, 1); assert.equal(env.state().selections[0].end, 0);
+  assert.equal(env.state().selections.length, 0);
+});
+
+test('typing cancels delayed select-all so new characters are not overwritten', () => {
+  const env = mount('jablko');
+  env.handlers.selectAll();
+  env.handlers.changeQuery('banana');
+  env.flush();
+  assert.equal(env.state().value, 'banana');
+  assert.equal(env.state().selections.length, 0);
 });

@@ -17,6 +17,7 @@ import SettingsScreen from './src/screens/SettingsScreen';
 import { SettingsProvider, useSettings } from './src/state/SettingsContext';
 import { useTranslation } from './src/hooks/useTranslation';
 import { NavigationBar } from 'expo-navigation-bar';
+import { requireOptionalNativeModule } from 'expo-modules-core';
 
 enableScreens(true);
 
@@ -106,6 +107,12 @@ function AppContent({ startupError }) {
   const insets = useSafeAreaInsets();
   const { theme, colors, termsAccepted, hydrated } = useSettings();
   const t = useTranslation();
+
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    requireOptionalNativeModule('CaloriesPlatform')?.configureKeyboardDismiss?.(t.hideKeyboard)
+      ?.catch(error => console.warn('Keyboard accessory unavailable', error));
+  }, [t.hideKeyboard]);
 
   // Configure Quick Actions
   useEffect(() => {

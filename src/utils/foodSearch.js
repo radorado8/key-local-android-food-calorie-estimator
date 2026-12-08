@@ -20,3 +20,22 @@ export function sortFoodSearchResults(index, query) {
       return aRelevance - bRelevance || b.addedAt - a.addedAt;
     });
 }
+
+// Keep origin and identity separate: history and favorites can share an ID.
+export function buildFoodSearchIndex(items, source) {
+  return items.map(item => ({
+    item: { ...item, _searchSource: source },
+    normalizedName: normalizeFoodSearchText(item.name),
+    addedAt: item.dateObj?.getTime?.() || Date.parse(item.createdAt || item.timestamp || '') || Number(item.id) || 0,
+  }));
+}
+
+export function foodSearchResults(index, query, uniqueHistory = true) {
+  const seenHistory = new Set();
+  return sortFoodSearchResults(index, query).filter(entry => {
+    if (!uniqueHistory || entry.item._searchSource === 'favorite') return true;
+    if (seenHistory.has(entry.normalizedName)) return false;
+    seenHistory.add(entry.normalizedName);
+    return true;
+  }).map(entry => entry.item);
+}

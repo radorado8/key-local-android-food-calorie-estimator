@@ -2,6 +2,117 @@ import XCTest
 import UIKit
 
 final class NavigationSmokeTests: XCTestCase {
+  func testEditorSaveStaysAboveKeyboard() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    let latest = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "Latest meal", "Posledné jedlo")).firstMatch
+    guard latest.waitForExistence(timeout: 10) else { throw XCTSkip("Requires a recorded meal") }
+    latest.tap()
+    let row = app.buttons.matching(NSPredicate(format: "label IN %@", ["Edit Meal", "Upraviť jedlo"])).firstMatch
+    XCTAssertTrue(row.waitForExistence(timeout: 10))
+    row.tap()
+    let hide = app.buttons.matching(NSPredicate(format: "label IN %@", ["Hide keyboard", "Skryť klávesnicu"])).firstMatch
+    XCTAssertTrue(hide.waitForExistence(timeout: 8))
+    let save = app.buttons.matching(NSPredicate(format: "label IN %@", ["Save", "Uložiť"])).firstMatch
+    let usable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: save)
+    let hitResult = XCTWaiter.wait(for: [usable], timeout: 5)
+    let screenshot = XCTAttachment(screenshot: app.screenshot())
+    screenshot.name = "meal-editor-keyboard-layout"
+    screenshot.lifetime = .keepAlways
+    add(screenshot)
+    XCTAssertEqual(hitResult, .completed)
+    XCTAssertLessThanOrEqual(save.frame.maxY, hide.frame.minY)
+    app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "Zrušiť"])).firstMatch.tap()
+    XCTAssertTrue(hide.waitForNonExistence(timeout: 5))
+  }
+
+  func testHideKeyboardKeepsSearchQuery() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    let search = app.buttons.matching(NSPredicate(format: "label IN %@", ["Search", "Hľadať"])).firstMatch
+    XCTAssertTrue(search.waitForExistence(timeout: 20))
+    search.tap()
+    let input = app.textFields.firstMatch
+    XCTAssertTrue(input.waitForExistence(timeout: 10))
+    input.tap()
+    let hide = app.buttons.matching(NSPredicate(format: "label IN %@", ["Hide keyboard", "Skryť klávesnicu"])).firstMatch
+    XCTAssertTrue(hide.waitForExistence(timeout: 5))
+    input.typeText("jablko")
+    XCTAssertEqual(input.value as? String, "jablko")
+    hide.tap()
+    XCTAssertTrue(hide.waitForNonExistence(timeout: 5))
+    XCTAssertEqual(input.value as? String, "jablko")
+  }
+
+  func testHistorySwipeRevealsActionsWithoutDeleting() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    let latest = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "Latest meal", "Posledné jedlo")).firstMatch
+    guard latest.waitForExistence(timeout: 10) else { throw XCTSkip("Requires a recorded meal and the latest-meal preview") }
+    latest.tap()
+    let row = app.buttons.matching(NSPredicate(format: "label IN %@", ["Edit Meal", "Upraviť jedlo"])).firstMatch
+    XCTAssertTrue(row.waitForExistence(timeout: 10))
+    let delete = app.buttons.matching(NSPredicate(format: "label IN %@", ["Delete", "Vymazať"])).firstMatch
+    XCTAssertFalse(delete.exists)
+    row.swipeLeft()
+    XCTAssertTrue(delete.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label IN %@", ["Favorite Foods", "Obľúbené jedlá"])).firstMatch.exists)
+    let screenshot = XCTAttachment(screenshot: app.screenshot())
+    screenshot.name = "history-swipe-actions"
+    screenshot.lifetime = .keepAlways
+    add(screenshot)
+    delete.tap()
+    let cancel = app.alerts.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "Zrušiť"])).firstMatch
+    XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+    cancel.tap()
+    XCTAssertTrue(row.exists)
+  }
+
+  // Simulator fixture: one SearchFixture record in each source, with identical IDs.
+  func testHomeSearchCombinesHistoryAndFavorites() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    let home = app.buttons.matching(NSPredicate(format: "label IN %@", ["Home", "Domov"])).firstMatch
+    XCTAssertTrue(home.waitForExistence(timeout: 30))
+    home.tap()
+    let search = app.buttons.matching(NSPredicate(format: "label IN %@", ["Search", "Hľadať"])).firstMatch
+    XCTAssertTrue(search.waitForExistence(timeout: 10))
+    XCTAssertFalse(app.staticTexts["Ťukni: obľúbené"].exists)
+    XCTAssertFalse(app.staticTexts["Podrž: história"].exists)
+    search.tap()
+    let input = app.textFields.firstMatch
+    XCTAssertTrue(input.waitForExistence(timeout: 10))
+    input.tap()
+    sleep(1) // Let the native select-all focus handler settle before synthetic keystrokes.
+    input.typeText("fixture")
+    XCTAssertEqual(input.value as? String, "fixture")
+    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label IN %@", ["Denník jedál", "Food Log"])).firstMatch.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label IN %@", ["Obľúbené jedlá", "Favorite Foods"])).firstMatch.waitForExistence(timeout: 10))
+    XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label IN %@", ["Upraviť jedlo", "Edit Meal"])).count, 2)
+    let image = XCTAttachment(screenshot: app.screenshot())
+    image.name = "unified-home-search-both-sources"
+    image.lifetime = .keepAlways
+    add(image)
+    home.tap()
+    // Long pressing uses the same search; there is no alternate destination.
+    search.press(forDuration: 1.0)
+    XCTAssertTrue(input.waitForExistence(timeout: 10))
+    input.tap()
+    sleep(1) // Let the native select-all focus handler settle before synthetic keystrokes.
+    input.typeText("fixture")
+    XCTAssertEqual(input.value as? String, "fixture")
+    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label IN %@", ["Denník jedál", "Food Log"])).firstMatch.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label IN %@", ["Obľúbené jedlá", "Favorite Foods"])).firstMatch.waitForExistence(timeout: 10))
+    XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label IN %@", ["Upraviť jedlo", "Edit Meal"])).count, 2)
+    home.tap()
+    app.buttons.matching(NSPredicate(format: "label IN %@", ["History", "História"])).firstMatch.tap()
+    XCTAssertFalse(app.textFields.firstMatch.exists, "Leaving global search must reset the search field")
+  }
+
   func testHomeEnergyVisibility() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

@@ -40,7 +40,7 @@ export default function AddFoodButton({ colors, t, onManual, onCamera, screen })
     setOpen(true);
   };
   return <>
-    <View style={{ position: 'absolute', right: 16, top: 16, flexDirection: 'row', borderWidth: 1, borderColor: colors.border, borderRadius: 20, backgroundColor: colors.card }}>
+    <DialogSurface style={{ position: 'absolute', right: 16, top: 16, flexDirection: 'row', borderWidth: 1, borderColor: colors.border, borderRadius: 20, backgroundColor: colors.card }}>
       <Pressable accessibilityLabel={mode === 'manual' ? t.addMealTitle : t.cameraShort}
         onPress={() => { Keyboard.dismiss(); (mode === 'manual' ? onManual : onCamera)(); }} style={{ padding: 7 }}>
         <Ionicons name={mode === 'manual' ? 'add' : 'camera-outline'} size={24} color={colors.text} />
@@ -48,7 +48,7 @@ export default function AddFoodButton({ colors, t, onManual, onCamera, screen })
       <Pressable accessibilityLabel={t.addFoodMethod} onPress={openMethodPicker} style={{ paddingVertical: 10, paddingRight: 7 }}>
         <Ionicons name="chevron-down" size={16} color={colors.muted} />
       </Pressable>
-    </View>
+    </DialogSurface>
     <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
       <DialogBackdrop as={Pressable} accessible={false} onPress={() => setOpen(false)} style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,.55)' }}>
         <DialogSurface accessibilityViewIsModal style={{ padding: 16, borderRadius: 16, backgroundColor: colors.modalBg }}>

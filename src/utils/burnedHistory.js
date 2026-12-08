@@ -56,7 +56,7 @@ export function recentBurnedDates(count = 1, now = new Date()) {
   });
 }
 
-export function reconcileBurnedHistory(history, readings) {
+export function reconcileBurnedHistory(history, readings, { garminOnly = false } = {}) {
   const next = { ...history };
   for (const [date, reading] of Object.entries(readings)) {
     if (validEnergy(reading?.calories) === null) continue;
@@ -64,11 +64,11 @@ export function reconcileBurnedHistory(history, readings) {
     const base = validEnergy(previous?.baseCalories)
       ?? (validEnergy(previous?.calories) === null ? null
         : Math.max(0, previous.calories - (validEnergy(previous.additionalCalories) ?? 0)));
-    if (base !== null && reading.calories <= base) continue;
+    if (garminOnly ? previous?.source === 'csv' : base !== null && reading.calories <= base) continue;
     // An explicit historical refresh may also improve imported burned data.
     const merged = mergeBurnedHealthReading(previous ? { ...previous, source: undefined } : previous,
       { ...previous, ...reading,
-        activeCalories: reading.activeCalories ?? previous?.baseActiveCalories ?? (validEnergy(previous?.activeCalories) === null ? null : Math.max(0, previous.activeCalories - (previous.additionalCountsAsActive ? previous.additionalCalories ?? 0 : 0))) });
+        activeCalories: garminOnly ? reading.activeCalories : reading.activeCalories ?? previous?.baseActiveCalories ?? (validEnergy(previous?.activeCalories) === null ? null : Math.max(0, previous.activeCalories - (previous.additionalCountsAsActive ? previous.additionalCalories ?? 0 : 0))) });
     next[date] = merged;
   }
   return next;

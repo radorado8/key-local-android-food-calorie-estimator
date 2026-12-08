@@ -1,3 +1,6 @@
+import MealSwipeActions from '../components/MealSwipeActions';
+import useTranslucentHeader from '../components/useTranslucentHeader';
+import { restoreFavoriteCategories } from '../utils/favoriteBackupCategories';
 import DialogSurface, { DialogBackdrop } from '../components/DialogSurface';
 import { reanalyzedMealPatch } from '../utils/reanalyzeMeal';
 import ScannerScreen from './ScannerScreen';
@@ -24,7 +27,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import ImageView from "react-native-image-viewing";
 import { Ionicons } from '@expo/vector-icons';
-import { subscribeFavorites, subscribeFavoriteLists, removeFavorite, updateFavorite, addFavorite, createFavoriteList, renameFavoriteList, deleteFavoriteList, clearFavoriteList, exportFavoriteList, importFavoriteList } from '../api/favoritesService';
+import { subscribeFavorites, subscribeFavoriteLists, removeFavorite, updateFavorite, addFavorite, createFavoriteList, renameFavoriteList, transferFavoriteList, deleteFavoriteList, clearFavoriteList, exportFavoriteList, importFavoriteList } from '../api/favoritesService';
 import { createMeal } from '../api/mealService';
 import MealEditDialog from '../components/MealEditDialog';
 import WeightDialog from '../components/WeightDialog';
@@ -41,9 +44,10 @@ const EXPANDED_KEY = 'favorites.expandedCategories';
 const ACTIVE_LIST_KEY = 'favorites.activeList';
 
 export default function FavoritesScreen({ route, navigation }) {
+  const header = useTranslucentHeader();
     const insets = useSafeAreaInsets();
     const t = useTranslation();
-    const { burnedCaloriesHistory, importBurnedCalories, theme, showImagesInHistory, useLocalStorage, foodCategories, language } = useSettings();
+    const { burnedCaloriesHistory, importBurnedCalories, theme, showImagesInHistory, useLocalStorage, foodCategories, setFoodCategories, language } = useSettings();
     const [favorites, setFavorites] = useState([]);
     const [favoriteLists, setFavoriteLists] = useState([]);
     const [activeListId, setActiveListId] = useState('default');
@@ -51,6 +55,8 @@ export default function FavoritesScreen({ route, navigation }) {
     const [newListName, setNewListName] = useState('');
     const [renamingList, setRenamingList] = useState(null);
     const renameSaving = useRef(false);
+    const [transferringList, setTransferringList] = useState(null);
+    const transferSaving = useRef(false);
     const [listBusy, setListBusy] = useState(false);
     const [editOpen, setEditOpen] = useState(false);
     const [addOpen, setAddOpen] = useState(false);
@@ -64,7 +70,7 @@ export default function FavoritesScreen({ route, navigation }) {
     const [searchQuery, setSearchQuery] = useState('');
     const searchInputRef = useRef(null);
     const deferredSearchQuery = useDeferredValue(searchQuery);
-    const { selectAll: selectSearchText, blurInput: blurSearchInput } = useFoodSearchInput({
+    const { selectAll: selectSearchText, blurInput: blurSearchInput, changeQuery: changeSearchQuery } = useFoodSearchInput({
         navigation, inputRef: searchInputRef, query: searchQuery,
         setQuery: setSearchQuery, setSearching: setIsSearching,
     });
@@ -127,6 +133,8 @@ export default function FavoritesScreen({ route, navigation }) {
 
     const activeList = favoriteLists.find(list => list.id === activeListId) || favoriteLists[0];
     const closeListManager = () => {
+        if (transferSaving.current) return;
+        setTransferringList(null);
         setRenamingList(null);
         setListManagerOpen(false);
         Keyboard.dismiss();
@@ -154,6 +162,23 @@ export default function FavoritesScreen({ route, navigation }) {
         setRenamingList(null);
         closeSearch();
     }, [closeSearch]);
+
+    const handleTransferList = async mode => {
+        if (!transferringList?.destinationId || transferSaving.current) return;
+        const { id, destinationId } = transferringList;
+        transferSaving.current = true;
+        setListBusy(true);
+        try {
+            await transferFavoriteList(id, destinationId, mode);
+            setTransferringList(null);
+            selectList(destinationId);
+        } catch (error) {
+            Alert.alert(t.errorTitle, error.message);
+        } finally {
+            transferSaving.current = false;
+            setListBusy(false);
+        }
+    };
 
     // Load persisted expanded/collapsed state
     useEffect(() => {
@@ -250,11 +275,15 @@ export default function FavoritesScreen({ route, navigation }) {
     const sections = useMemo(() => {
         if (isSearching) return searchResults.length ? [{ categoryId: '__search__', title: null, data: searchResults }] : [];
 
-        const uncategorized = visibleFavorites.filter(f => !f.categoryId);
+        const categories = restoreFavoriteCategories(foodCategories, visibleFavorites, [], t.categoryLabel);
+        const uncategorized = [];
         const categorized = new Map();
 
         for (const fav of visibleFavorites) {
-            if (!fav.categoryId) continue;
+            if (!fav.categoryId) {
+                uncategorized.push(fav);
+                continue;
+            }
             if (!categorized.has(fav.categoryId)) categorized.set(fav.categoryId, []);
             categorized.get(fav.categoryId).push(fav);
         }
@@ -267,7 +296,7 @@ export default function FavoritesScreen({ route, navigation }) {
         }
 
         // Category sections (only if they have items)
-        for (const cat of foodCategories) {
+        for (const cat of categories) {
             const items = categorized.get(cat.id);
             if (items && items.length > 0) {
                 result.push({ categoryId: cat.id, title: cat.label, data: items });
@@ -275,7 +304,7 @@ export default function FavoritesScreen({ route, navigation }) {
         }
 
         return result;
-    }, [visibleFavorites, foodCategories, isSearching, searchResults]);
+    }, [visibleFavorites, foodCategories, isSearching, searchResults, t.categoryLabel]);
 
     const handleCreateList = async () => {
         try {
@@ -289,7 +318,10 @@ export default function FavoritesScreen({ route, navigation }) {
         if (!activeList) return;
         try {
             setListBusy(true);
-            const payload = { ...await exportFavoriteList(activeList.id), burnedCaloriesHistory };
+            const exported = await exportFavoriteList(activeList.id);
+            const usedCategoryIds = new Set(exported.favorites.map(item => item.categoryId));
+            const categories = foodCategories.filter(category => usedCategoryIds.has(category.id));
+            const payload = { ...exported, categories, burnedCaloriesHistory };
             const safeName = activeList.name.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '') || 'favorites';
             const uri = `${FileSystem.documentDirectory}${safeName}_${Date.now()}.calories-favorites.json`;
             await FileSystem.writeAsStringAsync(uri, JSON.stringify(payload), { encoding: FileSystem.EncodingType.UTF8 });
@@ -306,6 +338,7 @@ export default function FavoritesScreen({ route, navigation }) {
             const raw = await FileSystem.readAsStringAsync(result.assets[0].uri, { encoding: FileSystem.EncodingType.UTF8 });
             const payload = JSON.parse(raw);
             const imported = await importFavoriteList(payload, language);
+            setFoodCategories(current => restoreFavoriteCategories(current, payload.favorites, payload.categories, t.categoryLabel));
             importBurnedCalories(payload.burnedCaloriesHistory || {});
             selectList(imported.list.id);
             Alert.alert(t.success || 'Hotovo', `${imported.count} ${t.importedMsg || 'položiek importovaných.'}`);
@@ -325,14 +358,14 @@ export default function FavoritesScreen({ route, navigation }) {
 
     return (
         <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]} edges={['right', 'left', 'top']}>
-            <View style={[styles.headerBlock, { flexDirection: 'row', justifyContent: 'center', alignItems: 'center' }]}>
-                <Pressable
+            <DialogSurface onLayout={header.onLayout} material="glass" style={[[styles.headerBlock, { flexDirection: 'row', justifyContent: 'center', alignItems: 'center' }], header.overlap]}>
+                <DialogSurface as={Pressable}
                     accessibilityLabel={isSearching ? (t.close || 'Zavrieť') : (t.searchFood || 'Hľadať jedlo')}
                     style={({ pressed }) => [styles.headerIcon, { left: 16, backgroundColor: colors.card, borderColor: colors.border }, pressed && { opacity: 0.7 }]}
                     onPress={() => isSearching ? closeSearch() : setIsSearching(true)}
                 >
                     <Ionicons name={isSearching ? 'close' : 'search'} size={22} color={colors.text} />
-                </Pressable>
+                </DialogSurface>
                 {isSearching ? (
                     <TextInput
                         ref={searchInputRef}
@@ -340,7 +373,7 @@ export default function FavoritesScreen({ route, navigation }) {
             onFocus={selectSearchText}
             onPressIn={selectSearchText}
                         value={searchQuery}
-                        onChangeText={setSearchQuery}
+                        onChangeText={changeSearchQuery}
                         placeholder={t.searchFavoritesPlaceholder}
                         placeholderTextColor={colors.muted}
                         style={[styles.searchInput, { color: colors.text, borderColor: colors.border, backgroundColor: colors.card }]}
@@ -356,13 +389,13 @@ export default function FavoritesScreen({ route, navigation }) {
                 )}
                 <AddFoodButton screen="favorites" colors={colors} t={t} onManual={() => setAddOpen(true)}
                     onCamera={() => setCameraContext({ timestamp: Date.now(), returnScreen: 'Favorites', saveDestination: 'favorites', favoriteListId: activeList?.id || 'default' })} />
-            </View>
+            </DialogSurface>
 
             <SectionList
                 sections={sections}
                 keyExtractor={(item) => item.id}
                 keyboardShouldPersistTaps="handled"
-                contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 1, paddingBottom: 100 }}
+                contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 1 + header.height, paddingBottom: 100 }}
                 stickySectionHeadersEnabled={false}
                 renderSectionHeader={({ section }) => {
                     if (!section.title) return null; // uncategorized — no header
@@ -501,9 +534,40 @@ export default function FavoritesScreen({ route, navigation }) {
                 <DialogBackdrop as={Pressable} style={styles.modalBackdrop} onPress={closeListManager}>
                     <DialogSurface as={Pressable} style={[styles.listModal, { backgroundColor: colors.card === 'rgba(255,255,255,0.06)' ? '#161B22' : colors.card, borderColor: colors.border }]} onPress={() => {}}>
                         <View style={styles.listModalHeading}>
-                            <Text style={[styles.listModalTitle, { color: colors.text }]}>Zoznamy obľúbených</Text>
+                            <Text style={[styles.listModalTitle, { color: colors.text }]}>{transferringList ? t.favoriteTransferTitle : t.favoriteListsTitle}</Text>
                             <Pressable onPress={closeListManager}><Ionicons name="close" size={23} color={colors.muted} /></Pressable>
                         </View>
+                        {transferringList ? <>
+                            <Text style={{ color: colors.muted, marginBottom: 8 }} numberOfLines={2}>{transferringList.name}</Text>
+                            <ScrollView style={{ flexShrink: 1 }}>
+                                {favoriteLists.filter(list => list.id !== transferringList.id).map(list => {
+                                    const selected = list.id === transferringList.destinationId;
+                                    return <Pressable key={list.id} accessibilityRole="radio" accessibilityState={{ selected }}
+                                        disabled={listBusy} style={[styles.listRow, { borderColor: colors.border }]}
+                                        onPress={() => setTransferringList(current => ({ ...current, destinationId: list.id }))}>
+                                        <Ionicons name={selected ? 'radio-button-on' : 'radio-button-off'} size={20} color={colors.accent} />
+                                        <Text style={[styles.listRowName, { color: colors.text }]}>{list.name}</Text>
+                                    </Pressable>;
+                                })}
+                            </ScrollView>
+                            <View style={styles.transferActions}>
+                                {[
+                                    ['move', t.favoriteMove],
+                                    ['copy', t.favoriteCopy],
+                                ].map(([mode, label]) => (
+                                    <Pressable key={mode} accessibilityRole="button"
+                                        disabled={listBusy || !transferringList.destinationId}
+                                        onPress={() => handleTransferList(mode)}
+                                        style={[styles.transferButton, { borderColor: colors.border, opacity: listBusy ? 0.5 : 1 }]}>
+                                        <Text style={{ color: colors.text, fontWeight: '700' }}>{label}</Text>
+                                    </Pressable>
+                                ))}
+                            </View>
+                            <Pressable accessibilityRole="button" disabled={listBusy} onPress={() => setTransferringList(null)}
+                                style={[styles.starterButton, { borderColor: colors.border }]}>
+                                <Text style={{ color: colors.text }}>{t.cancel}</Text>
+                            </Pressable>
+                        </> : <>
                         <ScrollView keyboardShouldPersistTaps="handled" style={{ flexShrink: 1 }}>
                         {favoriteLists.map(list => (
                             <View key={list.id} style={[styles.listRow, { borderColor: colors.border }]}>
@@ -536,6 +600,14 @@ export default function FavoritesScreen({ route, navigation }) {
                                     onPress={() => setRenamingList({ id: list.id, name: list.name })}
                                     style={styles.listAction}
                                 ><Ionicons name="pencil-outline" size={19} color={colors.accent} /></Pressable>}
+                                {favoriteLists.length > 1 && favorites.some(item => item.listId === list.id) && <Pressable
+                                    accessibilityRole="button"
+                                    accessibilityLabel={`${t.favoriteTransferTitle}: ${list.name}`}
+                                    disabled={listBusy}
+                                    onPress={() => setTransferringList({ id: list.id, name: list.name,
+                                        destinationId: list.id === 'default' ? favoriteLists.find(other => other.id !== list.id)?.id : 'default' })}
+                                    style={styles.listAction}
+                                ><Ionicons name="folder-open-outline" size={19} color={colors.accent} /></Pressable>}
                                 {list.id === 'default'
                                     ? favorites.some(item => item.listId === list.id) && <Pressable onPress={() => {
                                         const itemCount = favorites.filter(item => item.listId === list.id).length;
@@ -561,6 +633,7 @@ export default function FavoritesScreen({ route, navigation }) {
                             <Ionicons name="nutrition-outline" size={18} color={colors.accent} />
                             <Text style={{ color: colors.text, fontWeight: '700' }}>Pridať USDA základný zoznam (1 000)</Text>
                         </Pressable>
+                        </>}
                     </DialogSurface>
                 </DialogBackdrop>
                 </KeyboardAvoidingView>
@@ -602,9 +675,17 @@ export default function FavoritesScreen({ route, navigation }) {
     );
 }
 
-const FavoriteMealItem = ({ item, colors, t, onAddToLog, onAddToLogLongPress, onEstimateWeight, onEdit, onDelete, onImagePress, showImage }) => (
-    <Pressable
+const FavoriteMealItem = ({ item, colors, t, onAddToLog, onAddToLogLongPress, onEstimateWeight, onEdit, onDelete, onImagePress, showImage }) => {
+  const actions = [
+    { key: 'camera', label: t.estimateWeight, icon: 'camera-outline', color: '#35628C', onPress: onEstimateWeight },
+    { key: 'delete', label: t.delete, icon: 'trash-outline', color: '#C52736', onPress: onDelete },
+  ];
+  return (
+    <MealSwipeActions actions={actions}>
+    <DialogSurface as={Pressable} material="regular"
         accessibilityRole="button"
+    accessibilityActions={Platform.OS === 'ios' ? actions.map(({ key, label }) => ({ name: key, label })) : undefined}
+    onAccessibilityAction={event => actions.find(action => action.key === event.nativeEvent.actionName)?.onPress()}
         accessibilityLabel={t.editMealTitle || 'Upraviť jedlo'}
         onPress={onEdit}
         style={({ pressed }) => [styles.itemCard, { backgroundColor: colors.card, borderColor: colors.border }, pressed && styles.itemCardPressed]}
@@ -629,30 +710,32 @@ const FavoriteMealItem = ({ item, colors, t, onAddToLog, onAddToLogLongPress, on
         </View>
 
         <View style={styles.itemActions}>
-            <Pressable
-                style={({ pressed }) => [styles.miniAction, styles.addToLogAction, pressed && styles.actionBtnPressed]}
+            <DialogSurface as={Pressable}
+                style={({ pressed }) => [styles.miniAction, styles.addToLogAction, Platform.OS === 'ios' && styles.iosPlusAction, pressed && styles.actionBtnPressed]}
                 onPress={onAddToLog}
                 onLongPress={onAddToLogLongPress}
             >
-                <Ionicons name="add" size={16} color={colors.accent} />
-                <View pointerEvents="none" style={{ position: 'absolute', right: 2, bottom: 1, flexDirection: 'row', alignItems: 'center', gap: 1 }}>
+                <Ionicons name="add" size={Platform.OS === 'ios' ? 26 : 16} color={colors.accent} />
+                <View pointerEvents="none" style={{ position: 'absolute', right: Platform.OS === 'ios' ? 5 : 2, bottom: Platform.OS === 'ios' ? 4 : 1, flexDirection: 'row', alignItems: 'center', gap: 1 }}>
                     <Ionicons name="chevron-down" size={8} color={colors.accent} style={{ transform: [{ translateY: 2 }, { translateX: 1 }] }} />
                     <Text style={{ color: colors.accent, fontSize: 8, lineHeight: 10, fontWeight: '700' }}>g</Text>
                 </View>
-            </Pressable>
-            <Pressable accessibilityLabel={t.photoWeightEstimate} onPress={onEstimateWeight}
+            </DialogSurface>
+            {Platform.OS !== 'ios' && <DialogSurface as={Pressable} accessibilityLabel={t.photoWeightEstimate} onPress={onEstimateWeight}
                 style={({ pressed }) => [styles.miniAction, { borderColor: colors.border }, pressed && styles.actionBtnPressed]}>
                 <Ionicons name="camera-outline" size={16} color={colors.accent} />
-            </Pressable>
-            <Pressable
+            </DialogSurface>}
+            {Platform.OS !== 'ios' && <Pressable
                 style={({ pressed }) => [styles.miniAction, styles.deleteAction, pressed && styles.actionBtnPressed]}
                 onPress={onDelete}
             >
                 <Ionicons name="trash-outline" size={16} color="rgba(239, 68, 68, 0.7)" />
-            </Pressable>
+            </Pressable>}
         </View>
-    </Pressable>
-);
+    </DialogSurface>
+    </MealSwipeActions>
+  );
+};
 
 const styles = StyleSheet.create({
     container: {
@@ -738,6 +821,7 @@ const styles = StyleSheet.create({
         flexDirection: 'column',
         gap: 8,
     },
+    iosPlusAction: { width: 44, height: 44, borderRadius: 13 },
     miniAction: {
         width: 28,
         height: 28,

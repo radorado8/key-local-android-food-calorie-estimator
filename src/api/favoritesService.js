@@ -138,6 +138,37 @@ export async function renameFavoriteList(id, name) {
   try { await saveLists(); } catch (error) { localListsCache = previousLists; throw error; }
 }
 
+export async function transferFavoriteList(sourceId, destinationId, mode) {
+  await initLocalCache();
+  if (sourceId === destinationId || !['move', 'copy'].includes(mode)
+    || !localListsCache.some(list => list.id === sourceId)
+    || !localListsCache.some(list => list.id === destinationId)) {
+    throw new Error('Invalid favorites transfer');
+  }
+
+  const previous = localFavoritesCache;
+  const items = previous.filter(item => item.listId === sourceId);
+  if (!items.length) return 0;
+
+  if (mode === 'move') {
+    localFavoritesCache = previous.map(item => item.listId === sourceId
+      ? { ...item, listId: destinationId } : item);
+  } else {
+    const createdAt = new Date().toISOString();
+    const copies = items.map(item => ({
+      ...item, id: makeId('fav'), listId: destinationId, createdAt,
+    }));
+    localFavoritesCache = [...copies, ...previous];
+  }
+  try {
+    await saveFavorites();
+  } catch (error) {
+    localFavoritesCache = previous;
+    throw error;
+  }
+  return items.length;
+}
+
 export async function deleteFavoriteList(id) {
   await initLocalCache();
   if (id === DEFAULT_LIST_ID) throw new Error('The default list cannot be deleted');

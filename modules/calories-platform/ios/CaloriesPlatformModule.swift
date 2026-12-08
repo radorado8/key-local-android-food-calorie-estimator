@@ -7,6 +7,7 @@ import UIKit
 final class CaloriesTabOverlayView: ExpoView {
   var passthroughContent = false
   var dialogMaterial = false { didSet { updateDialogMaterial() } }
+  var contentMaterial = false { didSet { updateDialogMaterial() } }
   var dialogDark = false {
     didSet {
       overrideUserInterfaceStyle = dialogDark ? .dark : .light
@@ -41,7 +42,7 @@ final class CaloriesTabOverlayView: ExpoView {
       materialView?.backgroundColor = .secondarySystemBackground
     } else {
       materialView?.backgroundColor = .clear
-      if #available(iOS 26.0, *) {
+      if #available(iOS 26.0, *), !contentMaterial {
         materialView?.effect = UIGlassEffect(style: .regular)
       } else {
         materialView?.effect = UIBlurEffect(style: .systemMaterial)
@@ -65,11 +66,62 @@ final class CaloriesTabOverlayView: ExpoView {
   }
 }
 
+// Use a UIKit accessory for both single-line and multiline React Native inputs.
+private final class KeyboardDismissAccessory {
+  private var observers: [NSObjectProtocol] = []
+  private var label = "Hide keyboard"
+
+  func configure(label: String) {
+    self.label = label
+    guard observers.isEmpty else { return }
+    for name in [UITextField.textDidBeginEditingNotification, UITextView.textDidBeginEditingNotification] {
+      observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
+        guard let input = notification.object as? UIView else { return }
+        // React Native may finish setting up its default toolbar during focus.
+        DispatchQueue.main.async { [weak input] in
+          guard let input, input.isFirstResponder else { return }
+          self?.attach(to: input)
+        }
+      })
+    }
+  }
+
+  private func attach(to input: UIView) {
+    let className = NSStringFromClass(type(of: input))
+    guard className == "RCTUITextField" || className == "RCTUITextView" else { return }
+
+    let toolbar = UIToolbar()
+    let spacer = UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil)
+    let dismiss = UIBarButtonItem(title: label, image: nil, primaryAction: UIAction { [weak input] _ in
+      input?.resignFirstResponder()
+    })
+    toolbar.items = [spacer, dismiss]
+    toolbar.sizeToFit()
+
+    if let field = input as? UITextField {
+      field.inputAccessoryView = toolbar
+    } else if let textView = input as? UITextView {
+      textView.inputAccessoryView = toolbar
+    }
+    input.reloadInputViews()
+  }
+
+  deinit {
+    for observer in observers { NotificationCenter.default.removeObserver(observer) }
+  }
+}
+
 public class CaloriesPlatformModule: Module {
+  private let keyboardAccessory = KeyboardDismissAccessory()
+
   public func definition() -> ModuleDefinition {
     Name("CaloriesPlatform")
+    AsyncFunction("configureKeyboardDismiss") { (label: String) in
+      self.keyboardAccessory.configure(label: label)
+    }.runOnQueue(.main)
     View(CaloriesTabOverlayView.self) {
       Prop("dialogMaterial") { (view, enabled: Bool) in view.dialogMaterial = enabled }
+      Prop("contentMaterial") { (view, enabled: Bool) in view.contentMaterial = enabled }
       Prop("dialogDark") { (view, dark: Bool) in view.dialogDark = dark }
       Prop("dialogRadius") { (view, radius: Double) in view.dialogRadius = CGFloat(radius) }
       Prop("passthroughContent") { (view, enabled: Bool) in

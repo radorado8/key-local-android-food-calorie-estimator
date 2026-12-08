@@ -79,28 +79,34 @@ export function SettingsProvider({ children }) {
   }, []);
   const additionalBurnedCalories = additionalBurnedForDay(burnedCaloriesHistory, currentDay);
   const additionalCountsAsActive = burnedCaloriesHistory[currentDay]?.additionalCountsAsActive === true;
-  const currentHealth = healthConnectEnabled && healthExpenditure.date === currentDay ? healthExpenditure : {};
-  // Reuse today's last health reading while a fresh query is in flight or unavailable.
-  const cachedTodayTotal = dailyEnergyReading?.date === currentDay ? validEnergy(dailyEnergyReading.total) : null;
+  const garminMode = ['android', 'ios'].includes(Platform.OS) && garminModeEnabled;
+  const iosGarmin = Platform.OS === 'ios' && garminMode;
+  const currentHealth = healthConnectEnabled && healthExpenditure.date === currentDay
+    && (Platform.OS !== 'ios' || !!healthExpenditure.garminOnly === iosGarmin) ? healthExpenditure : {};
+  // Keep the cached total scoped to the source used by the current mode.
+  const cachedGarmin = dailyEnergyReading?.calculationKey?.startsWith('garmin-ios:') === true;
+  const cachedMixedGarmin = dailyEnergyReading?.calculationKey?.startsWith('garmin:') === true;
+  const compatibleCache = Platform.OS !== 'ios' || (iosGarmin === cachedGarmin && !cachedMixedGarmin);
+  const cachedReading = compatibleCache ? dailyEnergyReading : null;
+  const cachedTodayTotal = cachedReading?.date === currentDay ? validEnergy(cachedReading.total) : null;
   const healthBurnedCalories = currentHealth.burnedCalories ?? cachedTodayTotal;
   const burnedCalories = healthConnectEnabled ? adjustedBurnedTotal(healthBurnedCalories, additionalBurnedCalories) : null;
-  const garminMode = ['android', 'ios'].includes(Platform.OS) && garminModeEnabled;
   const restingBaseline = garminMode ? { calories: garminRestingCalories, source: 'garmin' } : resolveRestingBaseline({ manual: manualRestingCalories,
     yesterday: currentHealth.yesterdayRestingCalories, history: restingCaloriesHistory });
   const sourceTotal = currentHealth.rawBurnedCalories ?? healthBurnedCalories;
-  const garminEstimate = garminMode && currentHealth.sampledAt
+  const garminEstimate = garminMode && !iosGarmin && currentHealth.sampledAt
     && localDateKey(new Date(currentHealth.sampledAt)) === currentHealth.date
     ? estimateGarminExpenditure(sourceTotal, garminRestingCalories, currentHealth.sampledAt) : null;
-  const measuredActiveCalories = garminMode ? (garminEstimate?.active ?? null) : (currentHealth.todayActiveCalories ?? null);
+  const measuredActiveCalories = garminMode && !iosGarmin ? (garminEstimate?.active ?? null) : (currentHealth.todayActiveCalories ?? null);
   const rawEstimatedBurnedCalories = estimateDailyExpenditure(restingBaseline.calories, measuredActiveCalories ?? 0);
   const candidate = {
     date: currentHealth.date,
     total: sourceTotal,
     active: measuredActiveCalories,
     estimated: rawEstimatedBurnedCalories,
-    calculationKey: `${garminMode ? "garmin" : "health"}:${restingBaseline.calories}`,
+    calculationKey: `${iosGarmin ? "garmin-ios" : garminMode ? "garmin" : "health"}:${restingBaseline.calories}`,
   };
-  const todayReading = healthConnectEnabled ? rememberDailyEnergyReading(dailyEnergyReading, candidate) : null;
+  const todayReading = healthConnectEnabled ? rememberDailyEnergyReading(cachedReading, candidate) : null;
   const baseActiveCalories = todayReading?.active ?? measuredActiveCalories;
   const activeCalories = adjustedBurnedTotal(baseActiveCalories, healthConnectEnabled && additionalCountsAsActive ? additionalBurnedCalories : 0);
   const activeCaloriesAvailable = validEnergy(activeCalories) !== null;
@@ -190,7 +196,7 @@ export function SettingsProvider({ children }) {
 
   useEffect(() => {
     if (!hydrated || !healthConnectEnabled) return;
-    setDailyEnergyReading(previous => rememberDailyEnergyReading(previous, candidate));
+    setDailyEnergyReading(previous => rememberDailyEnergyReading(compatibleCache ? previous : null, candidate));
   }, [hydrated, healthConnectEnabled, candidate.date, candidate.total, candidate.active, candidate.estimated, candidate.calculationKey]);
 
   const refreshBurnedCalories = async (requestMissingPermissions = false, historicalDays = 1) => {
@@ -204,14 +210,14 @@ export function SettingsProvider({ children }) {
       if (version !== healthReadVersion.current) return null;
       setCalorieExpenditure(expenditure);
       if (validEnergy(expenditure.burnedCalories) !== null) {
-        setBurnedCaloriesHistory(history => ({ ...history, [expenditure.date]: mergeBurnedHealthReading(history[expenditure.date], { calories: expenditure.burnedCalories, activeCalories: validEnergy(garminMode ? estimateGarminExpenditure(expenditure.rawBurnedCalories ?? expenditure.burnedCalories, garminRestingCalories, expenditure.sampledAt)?.active : expenditure.todayActiveCalories), restingCalories: validEnergy(expenditure.todayRestingCalories), checkedOn: localDateKey() }) }));
+        setBurnedCaloriesHistory(history => ({ ...history, [expenditure.date]: mergeBurnedHealthReading(history[expenditure.date], { calories: expenditure.burnedCalories, activeCalories: validEnergy(garminMode && !iosGarmin ? estimateGarminExpenditure(expenditure.rawBurnedCalories ?? expenditure.burnedCalories, garminRestingCalories, expenditure.sampledAt)?.active : expenditure.todayActiveCalories), restingCalories: validEnergy(expenditure.todayRestingCalories), checkedOn: localDateKey() }) }));
       }
       if (!garminMode) setRestingCaloriesHistory(history => rememberRestingEnergy(history, expenditure.date, expenditure.todayRestingCalories));
       // Always recheck yesterday; a manual refresh also reconciles the last week.
       try {
-        const values = await getHistoricalBurnedCalories(recentBurnedDates(historicalDays));
+        const values = await getHistoricalBurnedCalories(recentBurnedDates(historicalDays), { garminMode: iosGarmin });
         if (version === healthReadVersion.current) {
-          setBurnedCaloriesHistory(history => reconcileBurnedHistory(history, values));
+          setBurnedCaloriesHistory(history => reconcileBurnedHistory(history, values, { garminOnly: iosGarmin }));
         }
       } catch { /* A failed historical read must not discard today's reading. */ }
       return expenditure.burnedCalories;

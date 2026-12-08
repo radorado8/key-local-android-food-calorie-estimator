@@ -13,6 +13,7 @@ import {
   Image,
   Animated,
   Keyboard,
+  useWindowDimensions,
   ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -31,6 +32,31 @@ function toNumber(v) {
 }
 
 export default function MealEditDialog({ visible, initialMeal, onCancel, onSave, colors, mode = 'edit', categories = [], imageStorageFolder = 'meal_photos', onReanalyze, analysisFlow }) {
+  const { height: windowHeight } = useWindowDimensions();
+  const editorScrollRef = useRef(null);
+
+  const [keyboardFrame, setKeyboardFrame] = useState(null);
+  const keyboardOverlap = keyboardFrame?.height > 0
+    ? Math.max(0, windowHeight - keyboardFrame.screenY) : 0;
+  // iOS can draw the floating accessory above the reported keyboard frame.
+  const keyboardInset = keyboardOverlap > 0 ? keyboardOverlap + 52 : 0;
+
+  useEffect(() => {
+    if (Platform.OS !== 'ios' || !visible) {
+      setKeyboardFrame(null);
+      return;
+    }
+    setKeyboardFrame(Keyboard.metrics() ?? null);
+    const update = event => {
+      Keyboard.scheduleLayoutAnimation(event);
+      setKeyboardFrame(event.endCoordinates);
+    };
+    const change = Keyboard.addListener('keyboardWillChangeFrame', update);
+    const show = Keyboard.addListener('keyboardDidShow', update);
+    const hide = Keyboard.addListener('keyboardWillHide', () => setKeyboardFrame(null));
+    return () => { change.remove(); show.remove(); hide.remove(); };
+  }, [visible]);
+
   const t = useTranslation();
   const insets = useSafeAreaInsets();
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
@@ -101,15 +127,14 @@ export default function MealEditDialog({ visible, initialMeal, onCancel, onSave,
       }
     }, 250);
 
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    if (Platform.OS === 'ios') return () => clearTimeout(focusTimeout);
 
     const onKeyboardShow = (e) => {
       const keyboardHeight = e.endCoordinates.height;
       // Move dialog up by half of keyboard height
       Animated.timing(translateY, {
         toValue: -keyboardHeight / 2,
-        duration: Platform.OS === 'ios' ? 250 : 150,
+        duration: 150,
         useNativeDriver: true,
       }).start();
     };
@@ -117,13 +142,13 @@ export default function MealEditDialog({ visible, initialMeal, onCancel, onSave,
     const onKeyboardHide = () => {
         Animated.timing(translateY, {
         toValue: 0,
-        duration: Platform.OS === 'ios' ? 250 : 150,
+        duration: 150,
         useNativeDriver: true,
       }).start();
     };
 
-    const subShow = Keyboard.addListener(showEvent, onKeyboardShow);
-    const subHide = Keyboard.addListener(hideEvent, onKeyboardHide);
+    const subShow = Keyboard.addListener('keyboardDidShow', onKeyboardShow);
+    const subHide = Keyboard.addListener('keyboardDidHide', onKeyboardHide);
 
     return () => {
       clearTimeout(focusTimeout);
@@ -310,11 +335,36 @@ export default function MealEditDialog({ visible, initialMeal, onCancel, onSave,
           </View>
   );
 
+  const editorActions = (
+    <View style={styles.actions}>
+      <Pressable accessibilityRole="button" style={({ pressed }) => [styles.btn, { backgroundColor: currentColors.elemBg, borderColor: currentColors.elemBorder, borderWidth: 1 }, pressed && styles.btnPressed]} onPress={onCancel}>
+        <Text style={[styles.btnGhostText, { color: currentColors.text }]}>{t.cancel}</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        disabled={!valid}
+        style={({ pressed }) => [styles.btn, { backgroundColor: currentColors.accent }, pressed && styles.btnPressed, !valid && styles.btnDisabled]}
+        onPress={() => onSave(parsed)}
+      >
+        <Text style={[styles.btnPrimaryText, { color: currentColors.onAccent }]}>
+          {mode === 'add' ? t.add : t.save}
+        </Text>
+      </Pressable>
+    </View>
+  );
+
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={() => showCamera ? setShowCamera(false) : onCancel()} statusBarTranslucent={true}>
-      <DialogBackdrop style={styles.backdrop}>
+      <DialogBackdrop style={styles.modalFill}>
+        <View style={[styles.backdrop, Platform.OS === 'ios' && { marginBottom: showCamera ? 0 : keyboardInset }]}>
         <DialogSurface as={Animated.View} style={[styles.card, { backgroundColor: currentColors.modalBg || (currentColors.card === 'rgba(255,255,255,0.06)' ? '#161B22' : currentColors.card), borderColor: currentColors.border, transform: [{ translateY }] }]}>
-          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          <ScrollView
+            ref={editorScrollRef}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator
+            indicatorStyle={['#FFFFFF', '#F3F6FA'].includes(currentColors.text) ? 'white' : 'black'}
+            onLayout={() => editorScrollRef.current?.flashScrollIndicators()}
+            style={Platform.OS === 'ios' ? styles.editorScroll : undefined}>
             {(imageUri) && (
               <View style={{ marginBottom: 4 }}>
                 <Image
@@ -431,6 +481,8 @@ export default function MealEditDialog({ visible, initialMeal, onCancel, onSave,
 
             <Text style={[styles.label, { color: currentColors.muted }]}>{t.nameLabel}</Text>
             <TextInput selectTextOnFocus
+              returnKeyType={Platform.OS === 'ios' ? 'done' : undefined}
+              submitBehavior={Platform.OS === 'ios' ? 'blurAndSubmit' : undefined}
               ref={nameRef}
               value={name}
               onChangeText={setName}
@@ -476,22 +528,11 @@ export default function MealEditDialog({ visible, initialMeal, onCancel, onSave,
               )}
             </View>
 
-            <View style={styles.actions}>
-              <Pressable style={({ pressed }) => [styles.btn, { backgroundColor: currentColors.elemBg, borderColor: currentColors.elemBorder, borderWidth: 1 }, pressed && styles.btnPressed]} onPress={onCancel}>
-                <Text style={[styles.btnGhostText, { color: currentColors.text }]}>{t.cancel}</Text>
-              </Pressable>
-              <Pressable
-                disabled={!valid}
-                style={({ pressed }) => [styles.btn, { backgroundColor: currentColors.accent }, pressed && styles.btnPressed, !valid && styles.btnDisabled]}
-                onPress={() => onSave(parsed)}
-              >
-                <Text style={[styles.btnPrimaryText, { color: currentColors.onAccent }]}>
-                  {mode === 'add' ? t.add : t.save}
-                </Text>
-              </Pressable>
-            </View>
+            {Platform.OS !== 'ios' && editorActions}
           </ScrollView>
+          {Platform.OS === 'ios' && editorActions}
         </DialogSurface>
+        </View>
 
         {visible && showCamera && (Platform.OS === 'android' ? (
           <Modal visible transparent={false} animationType="slide" hardwareAccelerated onRequestClose={() => setShowCamera(false)}>
@@ -534,13 +575,14 @@ export default function MealEditDialog({ visible, initialMeal, onCancel, onSave,
 }
 
 const styles = StyleSheet.create({
+  modalFill: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' },
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 16,
   },
+  editorScroll: { flexGrow: 0, flexShrink: 1 },
   card: {
     width: '100%',
     maxWidth: 520,

@@ -1,3 +1,6 @@
+import MealSwipeActions from '../components/MealSwipeActions';
+import useTranslucentHeader from '../components/useTranslucentHeader';
+import DialogSurface from '../components/DialogSurface';
 import { usePaneWidth, PaneVisibleContext } from '../navigation/PaneWidthContext';
 import { MEAL_TYPES as MEAL_CATEGORIES, mealTypeAt } from '../utils/mealTypes';
 import { getLatestMeal } from '../utils/latestMeal';
@@ -11,6 +14,7 @@ import React, { useDeferredValue, useEffect, useMemo, useState, useCallback } fr
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import {
   ActivityIndicator,
+  Platform,
   Alert,
   Pressable,
   SectionList,
@@ -27,13 +31,13 @@ import ImageView from "react-native-image-viewing";
 import { Ionicons } from '@expo/vector-icons';
 import * as FileSystem from 'expo-file-system/legacy';
 import { deleteMeal, updateMeal, subscribeToMeals, createMeal } from '../api/mealService';
-import { addFavorite, getFavoriteImageUris } from '../api/favoritesService';
+import { addFavorite, getFavoriteImageUris, subscribeFavorites, updateFavorite, removeFavorite } from '../api/favoritesService';
 import MealEditDialog from '../components/MealEditDialog';
 import WeightDialog from '../components/WeightDialog';
 import { useSettings } from '../state/SettingsContext';
 
 import { useTranslation } from '../hooks/useTranslation';
-import { normalizeFoodSearchText, sortFoodSearchResults } from '../utils/foodSearch';
+import { buildFoodSearchIndex, foodSearchResults } from '../utils/foodSearch';
 
 function dateToKey(dateObj) {
   const yyyy = String(dateObj.getFullYear());
@@ -79,12 +83,13 @@ function formatDateLabelLong(dateObj, t, language, now) {
 }
 
 export default function HistoryScreen({ route, navigation }) {
+  const header = useTranslucentHeader();
   const paneVisible = React.useContext(PaneVisibleContext);
   const isFocused = useIsFocused();
   const historyVisible = isFocused || paneVisible;
   const insets = useSafeAreaInsets();
   const t = useTranslation();
-  const { theme, useLocalStorage, language, dailyGoal, mealTypeStarts, showImagesInHistory, showUniqueHistorySearchResults } = useSettings();
+  const { theme, useLocalStorage, language, dailyGoal, mealTypeStarts, foodCategories, showImagesInHistory, showUniqueHistorySearchResults } = useSettings();
   const [meals, setMeals] = useState([]);
   const [loading, setLoading] = useState(true);
   const getMealCategoryId = useCallback(date => mealTypeAt(date, mealTypeStarts).id, [mealTypeStarts]);
@@ -105,9 +110,17 @@ export default function HistoryScreen({ route, navigation }) {
   const [selectedImage, setSelectedImage] = useState(null);
   const [isSearching, setIsSearching] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const searchAll = isSearching && route.params?.searchAll === true;
+  const [searchFavorites, setSearchFavorites] = useState([]);
+  useEffect(() => {
+    if (!searchAll) return;
+    let subscribed = true;
+    const unsubscribe = subscribeFavorites(items => { if (subscribed) setSearchFavorites(items); });
+    return () => { subscribed = false; unsubscribe(); };
+  }, [searchAll]);
   const searchInputRef = React.useRef(null);
   const deferredSearchQuery = useDeferredValue(searchQuery);
-    const { selectAll: selectSearchText, blurInput: blurSearchInput } = useFoodSearchInput({
+    const { selectAll: selectSearchText, blurInput: blurSearchInput, changeQuery: changeSearchQuery } = useFoodSearchInput({
         navigation, inputRef: searchInputRef, query: searchQuery,
         setQuery: setSearchQuery, setSearching: setIsSearching,
     });
@@ -190,8 +203,9 @@ export default function HistoryScreen({ route, navigation }) {
   const closeSearch = useCallback(() => {
     setSearchQuery('');
     setIsSearching(false);
+    navigation.setParams({ searchAll: undefined });
     Keyboard.dismiss();
-  }, []);
+  }, [navigation]);
 
   // Open today by default; the dashboard latest-meal link can open the last recorded day.
   useEffect(() => {
@@ -201,7 +215,7 @@ export default function HistoryScreen({ route, navigation }) {
           scrollRef.current.scrollToLocation({
             sectionIndex: 0,
             itemIndex: 0,
-            viewOffset: 10,
+            viewOffset: 10 + header.height,
             animated: false
           });
         } catch (e) {
@@ -241,27 +255,13 @@ export default function HistoryScreen({ route, navigation }) {
       }
     }, [historyVisible, paneVisible, meals, loading, route.params?.openLatestMeal, navigation, getMealCategoryId]);
 
-  const searchIndex = useMemo(() => meals
-    .map(item => ({
-      item,
-      normalizedName: normalizeFoodSearchText(item.name),
-      addedAt: item.dateObj?.getTime?.() || Date.parse(item.timestamp || '') || Number(item.id) || 0,
-    }))
-    .sort((a, b) => b.addedAt - a.addedAt), [meals]);
+  const searchIndex = useMemo(() => [
+    ...buildFoodSearchIndex(meals, 'history'),
+    ...(searchAll ? buildFoodSearchIndex(searchFavorites, 'favorite') : []),
+  ], [meals, searchFavorites, searchAll]);
 
-  const searchResults = useMemo(() => {
-    const sortedResults = sortFoodSearchResults(searchIndex, deferredSearchQuery);
-    if (!showUniqueHistorySearchResults) return sortedResults.map(entry => entry.item);
-
-    const seenNames = new Set();
-    return sortedResults
-      .filter(entry => {
-        if (seenNames.has(entry.normalizedName)) return false;
-        seenNames.add(entry.normalizedName);
-        return true;
-      })
-      .map(entry => entry.item);
-  }, [deferredSearchQuery, searchIndex, showUniqueHistorySearchResults]);
+  const searchResults = useMemo(() => foodSearchResults(searchIndex, deferredSearchQuery, showUniqueHistorySearchResults),
+    [deferredSearchQuery, searchIndex, showUniqueHistorySearchResults]);
 
   const sections = useMemo(() => {
     if (isSearching) return searchResults.length ? [{ dateKey: '__search__', data: searchResults }] : [];
@@ -344,14 +344,14 @@ export default function HistoryScreen({ route, navigation }) {
   return (
 
     <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]} edges={['right', 'left', 'top']}>
-      <View style={[styles.headerBlock, { flexDirection: 'row', justifyContent: 'center', alignItems: 'center' }]}>
-        <Pressable
+      <DialogSurface onLayout={header.onLayout} material="glass" style={[[styles.headerBlock, { flexDirection: 'row', justifyContent: 'center', alignItems: 'center' }], header.overlap]}>
+        <DialogSurface as={Pressable}
           accessibilityLabel={isSearching ? (t.close || 'Zavrieť') : (t.searchFood || 'Hľadať jedlo')}
           style={({ pressed }) => [styles.headerIcon, { left: 16, backgroundColor: colors.card, borderColor: colors.border }, pressed && { opacity: 0.7 }]}
           onPress={() => isSearching ? closeSearch() : setIsSearching(true)}
         >
           <Ionicons name={isSearching ? 'close' : 'search'} size={22} color={colors.text} />
-        </Pressable>
+        </DialogSurface>
         {isSearching ? (
           <TextInput
             ref={searchInputRef}
@@ -359,8 +359,8 @@ export default function HistoryScreen({ route, navigation }) {
             onFocus={selectSearchText}
             onPressIn={selectSearchText}
             value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder={t.searchHistoryPlaceholder}
+            onChangeText={changeSearchQuery}
+            placeholder={searchAll ? t.searchAllPlaceholder : t.searchHistoryPlaceholder}
             placeholderTextColor={colors.muted}
             style={[styles.searchInput, { color: colors.text, borderColor: colors.border, backgroundColor: colors.card }]}
             returnKeyType="search"
@@ -372,14 +372,14 @@ export default function HistoryScreen({ route, navigation }) {
         )}
         <AddFoodButton screen="history" colors={colors} t={t} onManual={() => setAddOpen(true)}
           onCamera={() => setCameraContext({ timestamp: Date.now(), returnScreen: 'History', saveDestination: 'diary' })} />
-      </View>
+      </DialogSurface>
 
       <SectionList
         ref={scrollRef}
         sections={sections}
-        keyExtractor={(item) => item.id}
+        keyExtractor={(item) => `${item._searchSource || 'history'}:${item.id}`}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 1, paddingBottom: 100 }}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 1 + header.height, paddingBottom: 100 }}
         indicatorStyle={theme === 'light' ? 'black' : 'white'}
         stickySectionHeadersEnabled={false}
         renderSectionHeader={({ section }) => {
@@ -553,6 +553,7 @@ export default function HistoryScreen({ route, navigation }) {
           if (!isSearching) return null;
           return (
             <View style={{ marginBottom: 8 }}>
+              {searchAll && <Text style={{ color: colors.muted, fontSize: 11, marginBottom: 3 }}>{item._searchSource === 'favorite' ? t.favoritesTitle : t.historyTitle}</Text>}
               <MealItem
                 item={item}
                 t={t}
@@ -567,7 +568,7 @@ export default function HistoryScreen({ route, navigation }) {
                   setRepeatMeal(item);
                   setWeightDialogOpen(true);
                 }}
-                onFavorite={async () => {
+                onFavorite={item._searchSource === 'favorite' ? undefined : async () => {
                   try {
                     await addFavorite(item);
                     Alert.alert(t.addedToFavorites || '❤️', t.addedToFavoritesMsg || item.name);
@@ -576,14 +577,15 @@ export default function HistoryScreen({ route, navigation }) {
                   }
                 }}
                 onDelete={() => {
-                  Alert.alert(t.deleteMealTitle, t.deleteMealMsg, [
+                  Alert.alert(item._searchSource === 'favorite' ? t.removeFavoriteTitle : t.deleteMealTitle, item._searchSource === 'favorite' ? t.removeFavoriteMsg : t.deleteMealMsg, [
                     { text: t.cancel, style: 'cancel' },
                     {
                       text: t.delete,
                       style: 'destructive',
                       onPress: async () => {
                         try {
-                          await deleteMeal(item.id, useLocalStorage);
+                          if (item._searchSource === 'favorite') await removeFavorite(item.id);
+                          else await deleteMeal(item.id, useLocalStorage);
                         } catch (e) {
                           Alert.alert(t.errorTitle, e.message || t.errorTitle);
                         }
@@ -607,14 +609,17 @@ export default function HistoryScreen({ route, navigation }) {
       <MealEditDialog
         visible={editOpen}
         initialMeal={editMeal}
+        categories={editMeal?._searchSource === 'favorite' ? foodCategories : []}
+        imageStorageFolder={editMeal?._searchSource === 'favorite' ? 'favorite_images' : 'meal_photos'}
         analysisFlow={cameraContext?.reanalyzing ? <ScannerScreen navigation={navigation} route={route}
           cameraContext={cameraContext} onCameraFlowClose={() => setCameraContext(null)} /> : null}
         onReanalyze={draft => {
           const original = editMeal;
-          setCameraContext({ timestamp: Date.now(), imageUri: draft.imageUri, returnScreen: 'History', saveDestination: 'diary', reanalyzing: true,
+          setCameraContext({ timestamp: Date.now(), imageUri: draft.imageUri, returnScreen: 'History', saveDestination: original?._searchSource === 'favorite' ? 'favorites' : 'diary', reanalyzing: true,
             onAnalysisSave: async result => {
               const patch = reanalyzedMealPatch(draft, result);
-              await updateMeal(original.id, patch);
+              if (original?._searchSource === 'favorite') await updateFavorite(original.id, patch);
+              else await updateMeal(original.id, patch);
               setEditMeal({ ...original, ...patch });
             },
           });
@@ -638,10 +643,15 @@ export default function HistoryScreen({ route, navigation }) {
               }
             }
 
-            await updateMeal(editMeal.id, {
-              ...patch,
-              confidence: Number(editMeal?.confidence ?? 0.5),
-            }, useLocalStorage);
+            if (editMeal?._searchSource === 'favorite') {
+              const { timestamp, ...favoritePatch } = patch;
+              await updateFavorite(editMeal.id, favoritePatch);
+            } else {
+              await updateMeal(editMeal.id, {
+                ...patch,
+                confidence: Number(editMeal?.confidence ?? 0.5),
+              }, useLocalStorage);
+            }
             setEditOpen(false);
             setEditMeal(null);
           } catch (e) {
@@ -725,9 +735,16 @@ export default function HistoryScreen({ route, navigation }) {
 
 const MealItem = ({ item, colors, t, onEdit, onRepeat, onRepeatLongPress, onDelete, onFavorite, onImagePress, showImage }) => {
   const [mealDate = '', mealTime = ''] = mealDateTime(item).split(' ');
+  const actions = [
+    ...(onFavorite ? [{ key: 'favorite', label: t.favoritesTitle, icon: 'heart-outline', color: '#A22A64', onPress: onFavorite }] : []),
+    { key: 'delete', label: t.delete, icon: 'trash-outline', color: '#C52736', onPress: onDelete },
+  ];
   return (
-  <Pressable
+  <MealSwipeActions actions={actions}>
+  <DialogSurface as={Pressable} material="regular"
     accessibilityRole="button"
+    accessibilityActions={Platform.OS === 'ios' ? actions.map(({ key, label }) => ({ name: key, label })) : undefined}
+    onAccessibilityAction={event => actions.find(action => action.key === event.nativeEvent.actionName)?.onPress()}
     accessibilityLabel={t.editMealTitle || 'Upraviť jedlo'}
     onPress={onEdit}
     style={({ pressed }) => [styles.itemCard, { backgroundColor: colors.card, borderColor: colors.border }, pressed && styles.itemCardPressed]}
@@ -753,7 +770,7 @@ const MealItem = ({ item, colors, t, onEdit, onRepeat, onRepeatLongPress, onDele
     </View>
 
     <View style={styles.itemActions}>
-      {onFavorite && (
+      {Platform.OS !== 'ios' && onFavorite && (
         <Pressable
           style={({ pressed }) => [styles.miniAction, styles.favoriteAction, pressed && styles.actionBtnPressed]}
           onPress={onFavorite}
@@ -761,26 +778,27 @@ const MealItem = ({ item, colors, t, onEdit, onRepeat, onRepeatLongPress, onDele
           <Ionicons name="heart-outline" size={16} color="rgba(239, 68, 123, 0.8)" />
         </Pressable>
       )}
-      <Pressable
+      <DialogSurface as={Pressable}
         accessibilityLabel={t.repeatMeal || 'Opakovať jedlo'}
-        style={({ pressed }) => [styles.miniAction, styles.repeatAction, pressed && styles.actionBtnPressed]}
+        style={({ pressed }) => [styles.miniAction, styles.repeatAction, Platform.OS === 'ios' && styles.iosPlusAction, pressed && styles.actionBtnPressed]}
         onPress={onRepeat}
         onLongPress={onRepeatLongPress}
       >
-        <Ionicons name="add" size={18} color={colors.accent} />
-        <View pointerEvents="none" style={{ position: 'absolute', right: 2, bottom: 1, flexDirection: 'row', alignItems: 'center', gap: 1 }}>
+        <Ionicons name="add" size={Platform.OS === 'ios' ? 26 : 18} color={colors.accent} />
+        <View pointerEvents="none" style={{ position: 'absolute', right: Platform.OS === 'ios' ? 5 : 2, bottom: Platform.OS === 'ios' ? 4 : 1, flexDirection: 'row', alignItems: 'center', gap: 1 }}>
           <Ionicons name="chevron-down" size={8} color={colors.accent} style={{ transform: [{ translateY: 2 }, { translateX: 1 }] }} />
           <Text style={{ color: colors.accent, fontSize: 8, lineHeight: 10, fontWeight: '700' }}>g</Text>
         </View>
-      </Pressable>
-      <Pressable
+      </DialogSurface>
+      {Platform.OS !== 'ios' && <Pressable
         style={({ pressed }) => [styles.miniAction, styles.deleteAction, pressed && styles.actionBtnPressed]}
         onPress={onDelete}
       >
         <Ionicons name="trash-outline" size={16} color="rgba(239, 68, 68, 0.7)" />
-      </Pressable>
+      </Pressable>}
     </View>
-  </Pressable>
+  </DialogSurface>
+    </MealSwipeActions>
   );
 };
 
@@ -907,6 +925,7 @@ const styles = StyleSheet.create({
     flexDirection: 'column',
     gap: 8,
   },
+  iosPlusAction: { width: 44, height: 44, borderRadius: 13 },
   miniAction: {
     width: 28,
     height: 28,

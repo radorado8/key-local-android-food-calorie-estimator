@@ -1,3 +1,5 @@
+import useTranslucentHeader from '../components/useTranslucentHeader';
+import DialogSurface from '../components/DialogSurface';
 import { usePaneWidth } from '../navigation/PaneWidthContext';
 import MealGapChart from '../components/MealGapChart';
 import ChoiceBox from '../components/ChoiceBox';
@@ -28,6 +30,7 @@ function getLocalDateKey(d) {
 }
 
 export default function AnalyticsScreen() {
+  const header = useTranslucentHeader();
     const t = useTranslation();
     const { analyticsRangeModes, setAnalyticsRangeModes, weekStart, theme, dailyGoal, goalFollowsExpenditure, useLocalStorage, language, showCalorieFatEquivalent, healthConnectEnabled, burnedCaloriesHistory } = useSettings();
     const burnedLabel = language === 'sk' ? 'Spálené' : t.caloriesBurnedLabel;
@@ -169,7 +172,7 @@ export default function AnalyticsScreen() {
 
     const renderPeriodControls = () => (<>
                 {/* Period Selector */}
-                <View style={[styles.segmentContainer, { backgroundColor: colors.elemBg, borderColor: colors.border }]}>
+                <DialogSurface material="regular" style={[styles.segmentContainer, { backgroundColor: colors.elemBg, borderColor: colors.border }]}>
                     <Pressable
                         style={[styles.segmentBtn, viewMode === 'week' && [styles.segmentActive, { backgroundColor: colors.accent }]]}
                         onPress={() => changeViewMode('week')}
@@ -191,7 +194,7 @@ export default function AnalyticsScreen() {
                     <Pressable style={[styles.segmentBtn, viewMode === 'year' && [styles.segmentActive, { backgroundColor: colors.accent }]]} onPress={() => changeViewMode('year')}>
                         <Text style={[styles.segmentText, { color: viewMode === 'year' ? colors.onAccent : colors.muted }]}>{t.yearView}</Text>
                     </Pressable>
-                </View>
+                </DialogSurface>
 
                 <View style={styles.dateRangeSelector}>
                     <Pressable accessibilityLabel={t.previousPeriod} disabled={periodOffset >= maxPeriodOffset} onPress={() => { setPeriodOffset(value => Math.min(maxPeriodOffset, value + 1)); setSelectedDay(null); }} style={{ padding: 12, opacity: periodOffset >= maxPeriodOffset ? 0.3 : 1 }}>
@@ -208,14 +211,14 @@ export default function AnalyticsScreen() {
 
     return (
         <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={['right', 'left', 'top']}>
-            <View style={styles.headerBlock}>
+            <DialogSurface onLayout={header.onLayout} material="glass" style={[styles.headerBlock, header.overlap]}>
                 <Text style={[styles.headerTitle, { color: colors.text }]}>{t.analyticsTitle || 'Analýza'}</Text>
-            </View>
+            </DialogSurface>
 
-            <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+            <ScrollView contentContainerStyle={[styles.content, { paddingTop: 16 + header.height }]} showsVerticalScrollIndicator={false}>
                 {renderPeriodControls()}
                 {/* Bar Chart Card */}
-                <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                <DialogSurface material="regular" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
                     <View style={styles.chartHeader}>
                         <Text style={[styles.cardTitle, { color: colors.text, marginBottom: 0 }]}>{t.caloriesChart || 'Kalórie'}</Text>
                         <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[styles.chartDays, { color: colors.muted }]}>
@@ -321,7 +324,7 @@ export default function AnalyticsScreen() {
                             <Text style={[styles.legendText, { color: colors.muted }]}>{t.overGoalLabel || 'Nad cieľom'}</Text>
                         </View>}
                     </View>
-                </View>
+                </DialogSurface>
 
                 {/* Summary Cards Row */}
                 <View style={styles.summaryRow}>
@@ -334,7 +337,7 @@ export default function AnalyticsScreen() {
                 </View>
 
                 {/* Macros Donut + Details */}
-                <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                <DialogSurface material="regular" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
                     <Text style={[styles.cardTitle, { color: colors.text }]}>{t.macroSummary || 'Makroživiny'}</Text>
                     <View style={styles.donutSection}>
                         <View style={{ alignItems: 'center' }}>
@@ -378,20 +381,20 @@ export default function AnalyticsScreen() {
                             <MacroRow label={t.fat || 'Tuky'} value={Math.round(summary.totalFat)} pct={Math.round(fatPct * 100)} color={colors.macros.fat} colors={colors} />
                         </View>
                     </View>
-                </View>
+                </DialogSurface>
 
                 {dailyData.every(d => d.calories === 0) && (
-                    <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, alignItems: 'center', paddingVertical: 30 }]}>
+                    <DialogSurface material="regular" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, alignItems: 'center', paddingVertical: 30 }]}>
                         <Ionicons name="analytics-outline" size={40} color={colors.muted} />
                         <Text style={{ color: colors.muted, marginTop: 10, fontSize: 14, textAlign: 'center' }}>{t.noDataForPeriod || 'Žiadne dáta za toto obdobie'}</Text>
-                    </View>
+                    </DialogSurface>
                 )}
-                <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                <DialogSurface material="regular" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
                     <Text style={{ color: colors.text, fontWeight: '700', marginBottom: 10 }}>{t.analyticsRangeType}</Text>
                     <ChoiceBox value={rangeMode} colors={colors} label={t.analyticsRangeType}
                         options={[{ value: 'rolling', label: t.analyticsRolling }, { value: 'absolute', label: t.analyticsAbsolute }]}
                         onChange={value => { setAnalyticsRangeModes(previous => ({ ...previous, [viewMode]: value })); setPeriodOffset(0); setSelectedDay(null); }} />
-                </View>
+                </DialogSurface>
                 <MealGapChart meals={meals} period={period} viewMode={viewMode} />
                 {renderPeriodControls()}
             </ScrollView>
@@ -401,7 +404,7 @@ export default function AnalyticsScreen() {
 
 function SummaryCard({ label, value, unit, icon, iconColor, colors, burned, burnedLabel, consumedLabel, difference, differenceLabel, showFatEquivalent, fatEquivalentLabel, language }) {
     return (
-        <View style={[styles.summaryCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <DialogSurface material="regular" style={[styles.summaryCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <View style={[styles.summaryIcon, { backgroundColor: iconColor + '18' }]}>
                 <Ionicons name={icon} size={20} color={iconColor} />
             </View>
@@ -420,7 +423,7 @@ function SummaryCard({ label, value, unit, icon, iconColor, colors, burned, burn
                 <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} style={{ color: colors.text, fontSize: 20, fontWeight: '800' }}>{difference === null ? '—' : `${difference} kcal`}</Text>
                 {showFatEquivalent && difference !== null && <Text style={{ color: colors.muted, fontSize: 11 }}>{fatEquivalentLabel.replace('{value}', (difference / 9).toLocaleString(language, { maximumFractionDigits: 1 }))}</Text>}
             </View>}
-        </View>
+        </DialogSurface>
     );
 }
 
@@ -441,7 +444,7 @@ function MacroRow({ label, value, pct, color, colors }) {
 
 const styles = StyleSheet.create({
     safe: { flex: 1 },
-    headerBlock: { paddingHorizontal: 16, paddingTop: 18, paddingBottom: 8, alignItems: 'center' },
+    headerBlock: { paddingHorizontal: 16, paddingVertical: 13, alignItems: 'center', justifyContent: 'center' },
     headerTitle: { ...typography.screenTitle, textAlign: 'center' },
     content: { padding: 16, paddingBottom: 100, gap: 12 },
     dateRangeSelector: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: -4 },

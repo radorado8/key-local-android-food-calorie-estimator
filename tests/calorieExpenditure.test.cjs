@@ -90,11 +90,15 @@ test('failure of optional Android history preserves measured calories', async ()
   assert.equal(result.burnedCalories, 800);
   assert.equal(result.estimatedBurnedCalories, null);
 });
-function iosApi({ missingYesterday = false, failYesterday = false, available = true } = {}) {
+function iosApi({ missingYesterday = false, failYesterday = false, available = true, garminAvailable = true } = {}) {
   const requests = [];
   let restingCalls = 0;
   const healthkit = {
     isHealthDataAvailable: async () => available,
+    querySources: async () => [
+      { bundleIdentifier: 'com.apple.health' },
+      ...(garminAvailable ? [{ bundleIdentifier: 'com.garmin.connect.mobile' }] : []),
+    ],
     queryStatisticsForQuantity: async (identifier, options, request) => {
       requests.push(request);
       if (identifier.endsWith('ActiveEnergyBurned')) return { sumQuantity: { quantity: 200 } };
@@ -282,19 +286,23 @@ test('Garmin resting budget is configurable, not fixed at 2100', () => {
   assert.equal(custom.estimated, 2850);
   assert.equal(utils.estimateGarminExpenditure(1600, 0, noon).estimated, 1600);
 });
-test('iOS Garmin mode forms total from HealthKit components but derives activity independently', async () => {
+test('iOS Garmin mode limits both energy queries to Garmin and keeps its reported active energy', async () => {
   const { api, requests } = iosApi();
   const result = await api.getCalorieExpenditure({ garminMode: true });
   assert.equal(result.burnedCalories, 800);
-  assert.equal(result.todayActiveCalories, null);
-  assert.equal(result.todayRestingCalories, null);
-  assert.equal(result.yesterdayRestingCalories, null);
+  assert.equal(result.todayActiveCalories, 200);
+  assert.equal(result.todayRestingCalories, 600);
+  assert.equal(result.garminOnly, true);
   assert.equal(requests.length, 2);
-  assert.ok(Number.isFinite(new Date(result.sampledAt).getTime()));
-  assert.equal(requests[0].filter.date.endDate.getHours(), 0);
-  const derived = utils.estimateGarminExpenditure(result.burnedCalories, 1000, '2026-09-29T12:00:00+02:00');
-  assert.equal(derived.active, 300);
-  assert.equal(derived.estimated, 1300);
+  assert.ok(requests.every(({ filter }) => filter.sources.length === 1
+    && filter.sources[0].bundleIdentifier === 'com.garmin.connect.mobile'));
+});
+
+test('missing Garmin source never falls back to iPhone calories', async () => {
+  const { api, requests } = iosApi({ garminAvailable: false });
+  assert.equal((await api.getCalorieExpenditure({ garminMode: true })).burnedCalories, null);
+  assert.deepEqual(Object.keys(await api.getHistoricalBurnedCalories(['2026-09-29'], { garminMode: true })), []);
+  assert.equal(requests.length, 0);
 });
 
 test('same Garmin total sampled later cannot lower the daily expenditure peak', () => {

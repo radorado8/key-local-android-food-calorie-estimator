@@ -129,3 +129,37 @@ test('failed rename preserves persisted and cached library name', async () => {
   });
   assert.equal(cached[0].name, foods.list.names.sk);
 });
+
+test('moving an imported library to Favorites keeps IDs, photos, and categories', async () => {
+  const { service, storage } = serviceFixture();
+  const imported = await service.importFavoriteList({
+    format: 'calories-ai-favorites', list: { name: 'Imported' },
+    favorites: [{ name: 'Food', categoryId: 'original', calories: 100 }],
+  });
+  const before = JSON.parse(storage.get('favorites.v1')).find(item => item.listId === imported.list.id);
+  await service.updateFavorite(before.id, { imageUri: 'file:///favorite_images/food.jpg' });
+  assert.equal(await service.transferFavoriteList(imported.list.id, 'default', 'move'), 1);
+  const items = JSON.parse(storage.get('favorites.v1'));
+  assert.equal(items.filter(item => item.id === before.id).length, 1);
+  assert.deepEqual(items.find(item => item.id === before.id), {
+    ...before, listId: 'default', imageUri: 'file:///favorite_images/food.jpg',
+  });
+});
+
+test('copying an imported library creates independent IDs and leaves the original intact', async () => {
+  const { service, storage } = serviceFixture();
+  const imported = await service.importFavoriteList({
+    format: 'calories-ai-favorites', list: { name: 'Imported' },
+    favorites: [{ name: 'Food', categoryId: 'original', calories: 100 }],
+  });
+  const before = JSON.parse(storage.get('favorites.v1')).find(item => item.listId === imported.list.id);
+  await assert.rejects(service.transferFavoriteList(imported.list.id, 'missing', 'copy'));
+  assert.equal(await service.transferFavoriteList(imported.list.id, 'default', 'copy'), 1);
+  const items = JSON.parse(storage.get('favorites.v1'));
+  assert.deepEqual(items.find(item => item.id === before.id), before);
+  const copy = items.find(item => item.listId === 'default' && item.name === before.name);
+  assert.ok(copy);
+  assert.notEqual(copy.id, before.id);
+  assert.equal(copy.categoryId, before.categoryId);
+  assert.equal(copy.calories, before.calories);
+});

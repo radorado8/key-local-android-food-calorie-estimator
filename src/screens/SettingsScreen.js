@@ -1,3 +1,4 @@
+import useTranslucentHeader from '../components/useTranslucentHeader';
 import CalorieDeficitDialog from '../components/CalorieDeficitDialog';
 import DialogSurface, { DialogBackdrop } from '../components/DialogSurface';
 import MealTimesSettings from '../components/MealTimesSettings';
@@ -86,21 +87,31 @@ function asciiBytesToString(bytes) {
   return value;
 }
 
-function writeJsonLine(fileHandle, value) {
-  fileHandle.writeBytes(asciiStringToBytes(`${stringifyAsciiJson(value)}\n`));
+async function writeJsonLine(fileHandle, value) {
+  await fileHandle.writeBytes(asciiStringToBytes(`${stringifyAsciiJson(value)}\n`));
 }
 
 async function isStreamedHistoryExport(fileUri) {
   const file = new ExpoFile(fileUri);
   const handle = file.open();
   try {
-    const firstChunk = asciiBytesToString(handle.readBytes(Math.min(HISTORY_READ_CHUNK_SIZE, file.size)));
-    const firstLineEnd = firstChunk.indexOf('\n');
-    if (firstLineEnd < 0) return false;
-    const header = JSON.parse(firstChunk.slice(0, firstLineEnd).trim());
-    return header?.format === HISTORY_EXPORT_FORMAT && header?.version === HISTORY_STREAM_VERSION;
-  } catch {
-    return false;
+    // The energy history is part of the header and can span many chunks.
+    const maxHeaderBytes = 8 * 1024 * 1024;
+    let headerLine = '';
+    while (handle.offset < Math.min(file.size, maxHeaderBytes)) {
+      const remaining = Math.min(file.size, maxHeaderBytes) - handle.offset;
+      const chunk = asciiBytesToString(await handle.readBytes(Math.min(HISTORY_READ_CHUNK_SIZE, remaining)));
+      if (!chunk.length) break;
+      const newline = chunk.indexOf('\n');
+      headerLine += newline < 0 ? chunk : chunk.slice(0, newline);
+      if (newline >= 0) break;
+    }
+    try {
+      const header = JSON.parse(headerLine.trim());
+      return header?.format === HISTORY_EXPORT_FORMAT && header?.version === HISTORY_STREAM_VERSION;
+    } catch {
+      return false;
+    }
   } finally {
     handle.close();
   }
@@ -115,7 +126,7 @@ async function readJsonLines(fileUri, onRecord) {
   try {
     while ((handle.offset ?? 0) < (handle.size ?? 0)) {
       const remaining = (handle.size ?? 0) - (handle.offset ?? 0);
-      pending += asciiBytesToString(handle.readBytes(Math.min(HISTORY_READ_CHUNK_SIZE, remaining)));
+      pending += asciiBytesToString(await handle.readBytes(Math.min(HISTORY_READ_CHUNK_SIZE, remaining)));
 
       let newlineIndex = pending.indexOf('\n');
       while (newlineIndex >= 0) {
@@ -140,7 +151,7 @@ const Dropdown = ({ label, value, options, onSelect, hint, colors, disabled = fa
   const selectedOption = options.find((opt) => opt.id === value);
 
   return (
-    <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+    <DialogSurface material="regular" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
       <Text style={[styles.label, { color: colors.text }]}>{label}</Text>
       {hint && <Text style={[styles.hint, { color: colors.muted }]}>{hint}</Text>}
 
@@ -205,11 +216,12 @@ const Dropdown = ({ label, value, options, onSelect, hint, colors, disabled = fa
           </DialogSurface>
         </DialogBackdrop>
       </Modal>
-    </View>
+    </DialogSurface>
   );
 };
 
 export default function SettingsScreen() {
+  const header = useTranslucentHeader();
   const nativeTabBottomInset = useNativeTabBottomInset();
   const t = useTranslation();
   const { showHomeActiveCalories, setShowHomeActiveCalories, showHomeBurnedCalories, setShowHomeBurnedCalories, weekStart, setWeekStart, showMealElapsed, setShowMealElapsed, galleryPhotoReviewEnabled, setGalleryPhotoReviewEnabled, showCalorieFatEquivalent, setShowCalorieFatEquivalent, showLatestMeal, setShowLatestMeal, dailyGoal, setDailyGoal, aiProvider, aiModel, setAiModel, reasoningLevel, setReasoningLevel, language, setLanguage, theme, userTheme, setTheme, useLocalStorage, setUseLocalStorage, customModels, setCustomModels, foodCategories, setFoodCategories, saveFoodImages, setSaveFoodImages, showImagesInHistory, setShowImagesInHistory, showUniqueHistorySearchResults, setShowUniqueHistorySearchResults, autoSaveEnabled, setAutoSaveEnabled, autoSaveSeconds, setAutoSaveSeconds, healthConnectEnabled, setHealthConnectEnabled, burnedCalories, refreshBurnedCalories, burnedCaloriesHistory, importBurnedCalories } = useSettings();
@@ -436,7 +448,7 @@ export default function SettingsScreen() {
       outputFile = new ExpoFile(fileUri);
       outputFile.create({ overwrite: true, intermediates: true });
       fileHandle = outputFile.open();
-      writeJsonLine(fileHandle, {
+      await writeJsonLine(fileHandle, {
         format: HISTORY_EXPORT_FORMAT,
         version: HISTORY_STREAM_VERSION,
         encoding: 'json-lines',
@@ -464,7 +476,7 @@ export default function SettingsScreen() {
             console.warn('History image could not be exported', meal.imageUri, imageError);
           }
         }
-        writeJsonLine(fileHandle, { ...meal, imageUri: exportedImage });
+        await writeJsonLine(fileHandle, { ...meal, imageUri: exportedImage });
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
       fileHandle.close();
@@ -573,6 +585,8 @@ export default function SettingsScreen() {
       } else {
         // Version 1 files used a single JSON object. Keep this path so existing
         // backups remain importable; all new exports use the streamed format.
+        // A malformed or unrecognized large backup must not exhaust the JS heap.
+        if (new ExpoFile(fileUri).size > 32 * 1024 * 1024) throw new Error('INVALID_HISTORY_JSON');
         const content = await FileSystem.readAsStringAsync(fileUri, { encoding: FileSystem.EncodingType.UTF8 });
         const payload = JSON.parse(content);
         if (payload?.format !== HISTORY_EXPORT_FORMAT || payload?.version !== 1 || !Array.isArray(payload?.meals)) {
@@ -852,13 +866,13 @@ export default function SettingsScreen() {
   return (
 
     <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]} edges={['right', 'left', 'top']}>
-      <View style={styles.headerBlock}>
+      <DialogSurface onLayout={header.onLayout} material="glass" style={[styles.headerBlock, header.overlap]}>
         <Text style={[styles.headerTitle, { color: colors.text }]}>{t.settingsTitle}</Text>
-      </View>
+      </DialogSurface>
 
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(40, nativeTabBottomInset + 16) }]} scrollIndicatorInsets={{ bottom: nativeTabBottomInset }} indicatorStyle={theme === 'light' ? 'black' : 'white'} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={[styles.content, { paddingTop: 12 + header.height, paddingBottom: Math.max(40, nativeTabBottomInset + 16) }]} scrollIndicatorInsets={{ bottom: nativeTabBottomInset }} indicatorStyle={theme === 'light' ? 'black' : 'white'} keyboardShouldPersistTaps="handled">
         {/* 1. Daily Goal */}
-        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <DialogSurface material="regular" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <Text style={[styles.label, { color: colors.text }]}>{t.dailyGoal}</Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 8 }}>
             <Text style={{ flex: 1, color: colors.text, fontWeight: '600' }}>{t.goalFromEstimateTitle}</Text>
@@ -897,10 +911,10 @@ export default function SettingsScreen() {
             setDailyGoal(goal);
             setDailyGoalInput(String(goal));
           }} />}
-        </View>
+        </DialogSurface>
 
         {['android', 'ios'].includes(Platform.OS) && (
-          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <DialogSurface material="regular" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.label, { color: colors.text }]}>{Platform.OS === 'ios' ? t.appleHealthTitle : t.healthConnectTitle}</Text>
@@ -927,7 +941,7 @@ export default function SettingsScreen() {
             {healthConnectEnabled && <AdditionalBurnedCaloriesSettings colors={colors} />}
 
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
-              <Pressable
+              <DialogSurface as={Pressable}
                 onPress={healthConnectEnabled ? handleHealthConnectRefresh : handleHealthConnect}
                 disabled={healthConnectBusy}
                 style={({ pressed }) => [styles.actionBtn, { flex: 1, alignItems: 'center', backgroundColor: colors.elemBg, borderColor: colors.elemBorder, opacity: healthConnectBusy ? 0.5 : 1 }, pressed && styles.pressed]}
@@ -935,29 +949,29 @@ export default function SettingsScreen() {
                 <Text style={{ color: colors.accent, fontWeight: '700' }}>
                   {healthConnectBusy ? t.loading : healthConnectEnabled ? t.healthConnectRefresh : t.healthConnectConnect}
                 </Text>
-              </Pressable>
+              </DialogSurface>
               {Platform.OS === 'android' && (
-                <Pressable
+                <DialogSurface as={Pressable}
                   onPress={openHealthConnectSettingsScreen}
                   style={({ pressed }) => [styles.actionBtn, { flex: 1, alignItems: 'center', backgroundColor: colors.elemBg, borderColor: colors.elemBorder }, pressed && styles.pressed]}
                 >
                   <Text style={{ color: colors.text, fontWeight: '700' }}>{t.healthConnectManage}</Text>
-                </Pressable>
+                </DialogSurface>
               )}
             </View>
 
-          </View>
+          </DialogSurface>
         )}
 
         <ExpenditureSettings colors={colors} />
 
         <MealTimesSettings colors={colors} />
 
-        <Pressable onPress={() => setMacroGoalsOpen(true)} style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
+        <DialogSurface as={Pressable} material="regular" onPress={() => setMacroGoalsOpen(true)} style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
           <Ionicons name="nutrition-outline" size={24} color={colors.accent} />
           <Text style={{ flex: 1, color: colors.text, fontSize: 16, fontWeight: '700' }}>{t.macroGoalsTitle}</Text>
           <Ionicons name="chevron-forward" size={20} color={colors.muted} />
-        </Pressable>
+        </DialogSurface>
         <ApiKeySettings colors={colors}>
         <Dropdown
           label={t.aiModel}
@@ -997,7 +1011,7 @@ export default function SettingsScreen() {
             </View>
           ))}
 
-          <Pressable
+          <DialogSurface as={Pressable}
             onPress={() => setAddingModel(true)}
             style={({ pressed }) => [
               styles.actionBtn,
@@ -1006,7 +1020,7 @@ export default function SettingsScreen() {
             ]}
           >
             <Text style={{ color: colors.accent, fontWeight: '700' }}>{t.addCustomModelBtn}</Text>
-          </Pressable>
+          </DialogSurface>
         </View>
         </ApiKeySettings>
 
@@ -1020,7 +1034,7 @@ export default function SettingsScreen() {
         />
 
         <ColorThemePicker />
-        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <DialogSurface material="regular" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.label, { color: colors.text }]}>{t.showCalorieFatEquivalentTitle}</Text>
@@ -1029,8 +1043,8 @@ export default function SettingsScreen() {
             <Switch value={showCalorieFatEquivalent} onValueChange={setShowCalorieFatEquivalent}
               accessibilityLabel={t.showCalorieFatEquivalentTitle} trackColor={{ false: colors.elemBg, true: colors.accent }} />
           </View>
-        </View>
-        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        </DialogSurface>
+        <DialogSurface material="regular" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.label, { color: colors.text }]}>{t.showLatestMealTitle}</Text>
@@ -1039,15 +1053,15 @@ export default function SettingsScreen() {
             <Switch value={showLatestMeal === true} onValueChange={setShowLatestMeal}
               accessibilityLabel={t.showLatestMealTitle} trackColor={{ false: colors.elemBg, true: colors.accent }} />
           </View>
-        </View>
+        </DialogSurface>
 
-        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <DialogSurface material="regular" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <Text style={[styles.label, { color: colors.text, marginBottom: 10 }]}>{t.weekStartTitle}</Text>
           <ChoiceBox value={weekStart} onChange={setWeekStart} colors={colors} label={t.weekStartTitle}
             options={[{ value: 'monday', label: t.weekMonday }, { value: 'sunday', label: t.weekSunday }]} />
-        </View>
+        </DialogSurface>
 
-        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <DialogSurface material="regular" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <Text style={[styles.label, { color: colors.text }]}>{t.homeEnergyDisplay}</Text>
           <Text style={[styles.hint, { color: colors.muted }]}>{t.homeEnergyDisplayHint}</Text>
           {[
@@ -1057,9 +1071,9 @@ export default function SettingsScreen() {
             <Text style={{ flex: 1, color: colors.text, fontWeight: '600' }}>{label}</Text>
             <Switch accessibilityLabel={label} value={value} onValueChange={onValueChange} trackColor={{ false: colors.elemBg, true: colors.accent }} />
           </View>)}
-        </View>
+        </DialogSurface>
 
-        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <DialogSurface material="regular" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.label, { color: colors.text }]}>{t.showMealElapsedTitle}</Text>
@@ -1068,9 +1082,9 @@ export default function SettingsScreen() {
             <Switch value={showMealElapsed} onValueChange={setShowMealElapsed}
               accessibilityLabel={t.showMealElapsedTitle} trackColor={{ false: colors.elemBg, true: colors.accent }} />
           </View>
-        </View>
+        </DialogSurface>
 
-        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <DialogSurface material="regular" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.label, { color: colors.text }]}>{t.galleryPhotoReviewTitle}</Text>
@@ -1079,10 +1093,10 @@ export default function SettingsScreen() {
             <Switch value={galleryPhotoReviewEnabled} onValueChange={setGalleryPhotoReviewEnabled}
               accessibilityLabel={t.galleryPhotoReviewTitle} trackColor={{ false: colors.elemBg, true: colors.accent }} />
           </View>
-        </View>
+        </DialogSurface>
 
         {/* 4. Save Photos Toggle */}
-        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <DialogSurface material="regular" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
             <View style={{ flex: 1, paddingRight: 10 }}>
               <Text style={[styles.label, { color: colors.text }]}>{t.saveFoodImagesTitle}</Text>
@@ -1125,10 +1139,10 @@ export default function SettingsScreen() {
               thumbColor={'#fff'}
             />
           </View>
-        </View>
+        </DialogSurface>
 
         {/* Auto-Save Settings */}
-        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <DialogSurface material="regular" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: autoSaveEnabled ? 16 : 0 }}>
             <View style={{ flex: 1, paddingRight: 10 }}>
               <Text style={[styles.label, { color: colors.text }]}>{t.autoSaveTitle || 'Automatické uloženie'}</Text>
@@ -1166,10 +1180,10 @@ export default function SettingsScreen() {
               </View>
             </>
           )}
-        </View>
+        </DialogSurface>
 
         {/* Manage Food Categories */}
-        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <DialogSurface material="regular" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <Text style={[styles.label, { color: colors.text }]}>{t.manageCategoriesTitle || 'Kategórie jedál'}</Text>
 
           {foodCategories.map((c, index) => (
@@ -1202,7 +1216,7 @@ export default function SettingsScreen() {
             </View>
           ))}
 
-          <Pressable
+          <DialogSurface as={Pressable}
             onPress={() => setAddingCategory(true)}
             style={({ pressed }) => [
               styles.actionBtn,
@@ -1211,8 +1225,8 @@ export default function SettingsScreen() {
             ]}
           >
             <Text style={{ color: colors.accent, fontWeight: '700' }}>{t.addCategoryBtn || 'Pridať kategóriu'}</Text>
-          </Pressable>
-        </View>
+          </DialogSurface>
+        </DialogSurface>
 
         {/* 5. Language */}
         <Dropdown
@@ -1225,19 +1239,19 @@ export default function SettingsScreen() {
         />
 
         {/* 6. Data Management */}
-        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, gap: 12 }]}>
+        <DialogSurface material="regular" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, gap: 12 }]}>
           <Text style={[styles.label, { color: colors.text, marginBottom: 0 }]}>{t.dataManagementTitle}</Text>
           <Text style={[styles.hint, { color: colors.muted }]}>{t.burnedCsvHint}</Text>
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Pressable disabled={energyCsvBusy} onPress={handleEnergyExport} style={[styles.actionBtn, { flex: 1, backgroundColor: colors.elemBg, borderColor: colors.elemBorder }]}>
+            <DialogSurface as={Pressable} disabled={energyCsvBusy} onPress={handleEnergyExport} style={[styles.actionBtn, { flex: 1, backgroundColor: colors.elemBg, borderColor: colors.elemBorder }]}>
               <Text style={[styles.btnText, { color: colors.accent }]}>{energyCsvBusy ? '...' : t.exportBurnedCsv}</Text>
-            </Pressable>
-            <Pressable disabled={energyCsvBusy} onPress={handleEnergyImport} style={[styles.actionBtn, { flex: 1, backgroundColor: colors.elemBg, borderColor: colors.elemBorder }]}>
+            </DialogSurface>
+            <DialogSurface as={Pressable} disabled={energyCsvBusy} onPress={handleEnergyImport} style={[styles.actionBtn, { flex: 1, backgroundColor: colors.elemBg, borderColor: colors.elemBorder }]}>
               <Text style={[styles.btnText, { color: colors.text }]}>{energyCsvBusy ? '...' : t.importBurnedCsv}</Text>
-            </Pressable>
+            </DialogSurface>
           </View>
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Pressable
+            <DialogSurface as={Pressable}
               style={({ pressed }) => [
                 styles.actionBtn,
                 { backgroundColor: colors.elemBg, borderColor: colors.elemBorder, flex: 1 },
@@ -1249,8 +1263,8 @@ export default function SettingsScreen() {
               <Text style={[styles.btnText, { color: colors.accent }]}>
                 {exporting ? '...' : t.exportDataBtn}
               </Text>
-            </Pressable>
-            <Pressable
+            </DialogSurface>
+            <DialogSurface as={Pressable}
               style={({ pressed }) => [
                 styles.actionBtn,
                 { backgroundColor: colors.elemBg, borderColor: colors.elemBorder, flex: 1 },
@@ -1262,10 +1276,10 @@ export default function SettingsScreen() {
               <Text style={[styles.btnText, { color: colors.text }]}>
                 {importing ? '...' : (t.importDataBtn || 'Import CSV')}
               </Text>
-            </Pressable>
+            </DialogSurface>
           </View>
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Pressable
+            <DialogSurface as={Pressable}
               style={({ pressed }) => [
                 styles.actionBtn,
                 { backgroundColor: colors.elemBg, borderColor: colors.elemBorder, flex: 1 },
@@ -1277,8 +1291,8 @@ export default function SettingsScreen() {
               <Text style={[styles.btnText, { color: colors.accent }]}>
                 {exportingHistoryJson ? '...' : (t.exportHistoryJsonBtn || 'Export history + images (JSON)')}
               </Text>
-            </Pressable>
-            <Pressable
+            </DialogSurface>
+            <DialogSurface as={Pressable}
               style={({ pressed }) => [
                 styles.actionBtn,
                 { backgroundColor: colors.elemBg, borderColor: colors.elemBorder, flex: 1 },
@@ -1290,9 +1304,9 @@ export default function SettingsScreen() {
               <Text style={[styles.btnText, { color: colors.text }]}>
                 {importingHistoryJson ? '...' : (t.importHistoryJsonBtn || 'Import history (JSON)')}
               </Text>
-            </Pressable>
+            </DialogSurface>
           </View>
-          <Pressable
+          <DialogSurface as={Pressable}
             style={({ pressed }) => [
               styles.actionBtn,
               { backgroundColor: 'rgba(239,68,68,0.08)', borderColor: 'rgba(239,68,68,0.35)' },
@@ -1304,11 +1318,11 @@ export default function SettingsScreen() {
             <Text style={[styles.btnText, { color: colors.danger }]}>
               {clearingHistory ? '...' : (t.clearHistoryBtn || 'Vymazať celú históriu')}
             </Text>
-          </Pressable>
-        </View>
+          </DialogSurface>
+        </DialogSurface>
 
         {/* 7. Credits */}
-        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <DialogSurface material="regular" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <Text style={[styles.label, { color: colors.text }]}>{t.creditsTitle || 'Credits'}</Text>
 
           <Text style={[styles.hint, { color: colors.muted, marginBottom: 4 }]}>{t.developerContact || 'Developer:'}</Text>
@@ -1336,7 +1350,7 @@ export default function SettingsScreen() {
           <Text style={{ color: colors.muted, fontSize: 13 }}>
             Expo • React Native • Gemini / OpenAI / Claude
           </Text>
-        </View>
+        </DialogSurface>
       </ScrollView>
 
       {/* Add/Edit Custom Model Modal */}
@@ -1430,9 +1444,9 @@ const styles = StyleSheet.create({
   },
   headerBlock: {
     paddingHorizontal: 16,
-    paddingTop: 18,
-    paddingBottom: 8,
+    paddingVertical: 13,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   headerTitle: { ...typography.screenTitle,
     textAlign: 'center',

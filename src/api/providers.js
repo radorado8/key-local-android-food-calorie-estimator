@@ -1,3 +1,4 @@
+import { File } from 'expo-file-system';
 import { requestWeightAnalysis } from './weightAnalysis';
 import { analysisPhotos } from './photoInput';
 import { analysisModelConfig, reasoningConfig, reasoningLevels } from '../config/reasoning';
@@ -57,7 +58,7 @@ async function transcribeOpenAI(payload, key) {
     const file = await fetch(payload.audioUri, { signal: payload.signal });
     form.append('file', await file.blob(), `recording.${extension}`);
   } else {
-    form.append('file', { uri: payload.audioUri, name: `recording.${extension}`, type });
+    form.append('file', new File(payload.audioUri));
   }
   form.append('model', 'gpt-4o-mini-transcribe');
   form.append('response_format', 'json');

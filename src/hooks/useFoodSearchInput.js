@@ -17,7 +17,7 @@ export default function useFoodSearchInput({ navigation, inputRef, query, setQue
       inputRef.current?.blur();
       setQuery('');
       setSearching(false);
-      navigation.setParams({ openSearch: undefined });
+      navigation.setParams({ openSearch: undefined, searchAll: undefined });
       Keyboard.dismiss();
     });
     return () => { unsubscribe(); cancelSelection(); };
@@ -25,10 +25,13 @@ export default function useFoodSearchInput({ navigation, inputRef, query, setQue
 
   const selectAll = useCallback(() => {
     cancelSelection();
-    // Native touch handling can place the caret after onFocus; select after it.
+    const focusedQuery = queryRef.current;
+    if (!focusedQuery.length) return;
+    // Never select characters entered after focus while this frame was pending.
     selectionFrame.current = requestAnimationFrame(() => {
       selectionFrame.current = null;
-      inputRef.current?.setNativeProps({ selection: { start: 0, end: queryRef.current.length } });
+      if (queryRef.current !== focusedQuery) return;
+      inputRef.current?.setNativeProps({ selection: { start: 0, end: focusedQuery.length } });
     });
   }, [inputRef, cancelSelection]);
 
@@ -38,5 +41,11 @@ export default function useFoodSearchInput({ navigation, inputRef, query, setQue
     Keyboard.dismiss();
   }, [inputRef, cancelSelection]);
 
-  return { selectAll, blurInput };
+  const changeQuery = useCallback(value => {
+    cancelSelection();
+    queryRef.current = value;
+    setQuery(value);
+  }, [cancelSelection, setQuery]);
+
+  return { selectAll, blurInput, changeQuery };
 }

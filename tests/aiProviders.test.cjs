@@ -148,6 +148,10 @@ const response = (provider, result = food) => provider === 'openai'
 function apiClient(replies, options = {}) {
   const calls = [], keyRequests = [];
   const load = loader({
+    'expo-file-system': { File: class {
+      constructor(uri) { this.uri = uri; this.name = uri.split('/').pop(); this.type = 'audio/mp4'; }
+      async bytes() { return new Uint8Array([1, 2, 3]); }
+    } },
     'react-native': { Platform: { OS: 'android' } },
     '../utils/apiKeys': { getActiveApiKey: async provider => { keyRequests.push(provider); return options.missing === provider ? null : provider + '-test-secret'; } },
   }, {
@@ -225,6 +229,17 @@ test('Claude voice sends nothing without explicit transcription configuration', 
   const client = apiClient([]);
   await assert.rejects(client.analyze({ aiProvider: 'claude', audioUri: 'file:///voice.m4a' }), /claude_voice_setup/);
   assert.equal(client.calls.length, 0);
+});
+
+test('OpenAI voice sends a multipart file readable by Expo fetch', async () => {
+  const client = apiClient([{ text: 'jablko' }, response('openai')]);
+  await client.analyze({ aiProvider: 'openai', audioUri: 'file:///voice.m4a', language: 'sk' });
+  assert.match(client.calls[0].url, /audio\/transcriptions$/);
+  const fields = client.calls[0].body.fields;
+  assert.equal(fields.file.name, 'voice.m4a');
+  assert.equal(fields.file.type, 'audio/mp4');
+  assert.deepEqual(Array.from(await fields.file.bytes()), [1, 2, 3]);
+  assert.equal(fields.language, 'sk');
 });
 
 for (const transcriber of ['openai', 'gemini']) {

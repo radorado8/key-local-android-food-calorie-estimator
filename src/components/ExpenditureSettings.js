@@ -22,13 +22,16 @@ export default function ExpenditureSettings({ colors }) {
     if (garminMode) setGarminRestingCalories(value);
     else setManualRestingCalories(value);
   };
-  const sources = { manual: t.restingSourceManual, health: t.restingSourceHealth, saved: t.restingSourceSaved, zero: t.restingSourceZero, garmin: t.garminEstimateHint };
+  const iosGarmin = Platform.OS === 'ios';
+  const garminTitle = iosGarmin ? 'Garmin Connect' : t.garminModeTitle;
+  const garminHint = iosGarmin ? t.garminOnlyEnergyHint : t.garminEstimateHint;
+  const sources = { manual: t.restingSourceManual, health: t.restingSourceHealth, saved: t.restingSourceSaved, zero: t.restingSourceZero, garmin: garminHint };
   return <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
     <Text style={[styles.title, { color: colors.text }]}>{t.fullDayExpenditureEstimate}</Text>
-    <Text style={[styles.hint, { color: colors.muted }]}>{garminMode ? t.garminEstimateHint : t.expenditureEstimateHint}</Text>
+    <Text style={[styles.hint, { color: colors.muted }]}>{garminMode ? garminHint : t.expenditureEstimateHint}</Text>
     {['android', 'ios'].includes(Platform.OS) && <View style={[styles.row, { marginBottom: 12 }]}>
-      <Text style={[styles.label, { flex: 1, color: colors.text }]}>{t.garminModeTitle}</Text>
-      <Switch accessibilityLabel={t.garminModeTitle} value={garminModeEnabled} onValueChange={setGarminModeEnabled}
+      <Text style={[styles.label, { flex: 1, color: colors.text }]}>{garminTitle}</Text>
+      <Switch accessibilityLabel={garminTitle} value={garminModeEnabled} onValueChange={setGarminModeEnabled}
         trackColor={{ true: colors.accent, false: colors.border }} />
     </View>}
     <Button colors={colors} filled onPress={() => setExpenditureEstimateEnabled(!expenditureEstimateEnabled)}
@@ -36,7 +39,7 @@ export default function ExpenditureSettings({ colors }) {
     <Text style={[styles.label, { color: colors.text, marginTop: 12 }]}>{t.restingCalories}: {Math.round(restingCaloriesBaseline).toLocaleString()} kcal</Text>
     <Text style={[styles.hint, { color: colors.muted }]}>{sources[restingCaloriesSource]}</Text>
     <Text style={[styles.label, { color: colors.macros.protein }]}>{t.fullDayExpenditureEstimate}: {estimatedBurnedCalories.toLocaleString()} kcal</Text>
-    <Text style={[styles.label, { color: colors.text }]}>{garminMode ? t.garminActiveLabel : t.activeCaloriesLabel}: {activeCaloriesAvailable ? `${Math.round(activeCalories).toLocaleString()} kcal` : '—'}</Text>
+    <Text style={[styles.label, { color: colors.text }]}>{garminMode && !iosGarmin ? t.garminActiveLabel : t.activeCaloriesLabel}: {activeCaloriesAvailable ? `${Math.round(activeCalories).toLocaleString()} kcal` : '—'}</Text>
     {additionalBurnedCalories > 0 && <Text style={[styles.label, { color: colors.text }]}>{t.additionalBurnedTitle}: {additionalBurnedCalories.toLocaleString()} kcal</Text>}
     {!activeCaloriesAvailable && additionalBurnedCalories === 0 && <Text style={[styles.hint, { color: colors.muted }]}>{t.expenditureNoActive}</Text>}
     <Text style={[styles.label, { color: colors.text, marginTop: 12 }]}>{garminMode ? t.garminRestingLabel : t.restingManual}</Text>
